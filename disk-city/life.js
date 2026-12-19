@@ -24,7 +24,26 @@
       if (y === G - 2 && x % 6 === 3 && x < G - 4) pier(x + .375, y, x + .625, y + 1);
     }
   };
+  function drawRailEnds(c) {
+    // west end: the line runs into a tunnel through a rocky hill
+    const [tx, ty] = P(0, G - 2.5);
+    for (let j = 0; j < 26; j++) {
+      const w = Math.max(6, 60 - j * 2.2), x0 = Math.round(tx - 22 - w / 2 + j * .5), y = Math.round(ty + 6 - j);
+      for (let i = 0; i < w; i++) px(c, x0 + i, y, 1, 1, j < 2 ? '#e6d49c' : j > 17 ? (i % 3 ? '#6aa957' : '#86c46e') : (i < w * .45 ? '#7d7468' : (i + j) % 5 ? '#958b7c' : '#a89e8e'));
+    }
+    [[-30, -17], [-18, -21], [-9, -14]].forEach(([ox, oy]) => { px(c, tx + ox, ty + oy - 4, 5, 4, '#4f9e3e'); px(c, tx + ox + 1, ty + oy - 6, 3, 2, '#7cc95f'); px(c, tx + ox + 2, ty + oy, 1, 2, '#6b4a2b'); });
+    px(c, tx - 7, ty - 8, 9, 1, '#b8ad98'); px(c, tx - 8, ty - 7, 1, 8, '#b8ad98'); px(c, tx + 2, ty - 7, 1, 8, '#b8ad98');
+    px(c, tx - 7, ty - 7, 9, 8, '#1e1b18'); px(c, tx - 6, ty - 8, 7, 1, '#1e1b18');
+    // east end: a small station with a canopy and a buffer stop
+    const [a0, a1] = [P(G - 5.2, G - 2.15), P(G - 3.5, G - 2.15)];
+    for (let k = 0; k <= 12; k++) { const x = Math.round(a0[0] + (a1[0] - a0[0]) * k / 12), y = Math.round(a0[1] + (a1[1] - a0[1]) * k / 12); px(c, x, y, 2, 2, '#c9ccd4'); px(c, x, y + 2, 2, 1, '#8a8e98'); }
+    [a0, a1].forEach(([x, y]) => px(c, x, y - 9, 1, 9, '#4d4640'));
+    for (let k = 0; k <= 12; k++) { const x = Math.round(a0[0] + (a1[0] - a0[0]) * k / 12), y = Math.round(a0[1] + (a1[1] - a0[1]) * k / 12); px(c, x - 1, y - 11, 3, 2, '#c2362b'); px(c, x - 1, y - 9, 3, 1, '#8e2a22'); }
+    const [bx, by] = P(G - 3.45, G - 2.5);
+    px(c, bx - 1, by - 4, 3, 4, '#e0403a'); px(c, bx - 1, by - 3, 3, 1, '#f8f2dc'); px(c, bx - 1, by, 3, 1, '#22211c');
+  }
   window.lifeStatic = c => {                                         // lighthouse on the front corner
+    drawRailEnds(c);
     const [x, y] = P(G - 2.5, G - 2.5);
     px(c, x - 3, y - 2, 7, 2, '#8a8e98');
     for (let k = 0; k < 16; k++) { const red = Math.floor(k / 3) % 2 === 1; px(c, x - 2, y - 3 - k, 2, 1, red ? '#a32d2d' : '#d8d0b8'); px(c, x, y - 3 - k, 2, 1, red ? '#e0403a' : '#f8f2dc'); }
@@ -47,7 +66,7 @@
       { lane: 0, t: 3, sp: .010, kind: 'sail' }, { lane: 1, t: 6, sp: -.008, kind: 'sail' },
       { lane: 0, t: 15, sp: .0045, kind: 'cargo' }, { lane: 1, t: 17, sp: .028, kind: 'speed' },
     ];
-    L.train = L.train || { x: -6, wait: 120 };
+    L.train = L.train || { x: -6, wait: 120, dir: 1 };
     L.smoke = []; L.birds = L.birds || []; L.fx = L.fx || [];
     L.ufo = null;
   }
@@ -59,7 +78,11 @@
     const m = RM ? 0 : 1;
     L.boats.forEach(b => { b.t += b.sp * m; if (b.t > G + 2) b.t = -2; if (b.t < -2) b.t = G + 2; });
     const tr = L.train;
-    if (tr.wait > 0) tr.wait -= m; else { tr.x += .05 * m; if (tr.x > G + 4) { tr.x = -6; tr.wait = 500 + R() * 900; } }
+    // the train shuttles between the tunnel (west) and the station (east)
+    const STOP = G - 4.15;
+    if (tr.wait > 0) tr.wait -= m;
+    else if (tr.dir > 0) { const left = STOP - tr.x; tr.x += Math.max(.008, Math.min(.05, left * .03)) * m; if (left < .01) { tr.x = STOP; tr.dir = -1; tr.wait = 360; } }
+    else { tr.x -= .05 * m; if (tr.x < -5) { tr.dir = 1; tr.wait = 500 + R() * 900; } }
     L.heliA = (L.heliA || 0) + .012 * m;
     L.la = (L.la || 0) + .025 * m;
     if (!RM && L.T % 40 === 0) L.chimneys.forEach(o => { const [x, y] = P(o.x0 + .62, o.y0 + .38); L.smoke.push({ x, y: y - o.h - 3, l: 1 }); });

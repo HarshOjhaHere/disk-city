@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Disk City</title>
 <link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div class="app">
@@ -48,7 +48,7 @@
       <div class="legend">
         <div><span class="lg lg-d"></span>District = a folder in this view. Bigger folder, bigger district.</div>
         <div><span class="lg lg-b"></span>Block = a folder inside it. Taller buildings = more data packed in.</div>
-        <div><span class="lg lg-m"></span>Dark monolith = one single huge file.</div>
+        <div><span class="lg lg-m"></span>Glass monolith = one single huge file, tinted like its folder.</div>
         <div><span class="lg lg-p"></span>Houses and parks = small stuff.</div>
         <div><span class="lg lg-j"></span>Blinking barrier = junk (Cleanup tab).</div>
       </div>
@@ -57,10 +57,10 @@
 
   <div class="money" id="money"></div>
   <nav class="menu" id="menu">
-    <button class="mb on" data-m="space"><b>SPACE</b><small>where it went</small></button>
-    <button class="mb" data-m="search"><b>SEARCH</b><small>find files</small></button>
-    <button class="mb" data-m="cleanup"><b>CLEANUP</b><small>free space</small></button>
-    <button class="mb" data-m="bin"><b>BIN</b><small>recycle yard</small></button>
+    <button class="mb on" data-m="space"><i class="ic ic-city"></i><b>SPACE</b><small>where it went</small></button>
+    <button class="mb" data-m="search"><i class="ic ic-find"></i><b>SEARCH</b><small>find files</small></button>
+    <button class="mb" data-m="cleanup"><i class="ic ic-broom"></i><b>CLEANUP</b><small>free space</small></button>
+    <button class="mb" data-m="bin"><i class="ic ic-bin"></i><b>BIN</b><small>recycle yard</small></button>
   </nav>
 </div>
 <div id="scanbox" class="scanbox" hidden><div class="sb-card"><div class="hd sb-title">Surveying</div><div class="sb-in"><div class="sb-sub">Starting…</div><div class="sb-bar"><i></i></div><div class="sb-path"></div><div class="sb-note">Disk City only reads your drive while it surveys. Nothing leaves this PC.</div></div></div></div>

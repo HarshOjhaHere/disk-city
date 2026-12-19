@@ -60,10 +60,11 @@ const PAL = [
   { t: '#f0d89a', l: '#8c6a25', r: '#c49f4f', rim: '#fff3cf', roof: '#b08a3c', g: '#ebe1c4', gl: '#d2c49d', win: '#5a4312', win2: '#8a6a2a', sh: '#4a3810' },
   { t: '#f4b6c9', l: '#933c5e', r: '#c96a8c', rim: '#ffe4ee', roof: '#b85579', g: '#ecdbe1', gl: '#d6bcc6', win: '#5c2038', win2: '#923e5e', sh: '#4c1b2f' },
   { t: '#a7e0ee', l: '#27708a', r: '#4fa5bd', rim: '#e0f7fc', roof: '#3b90aa', g: '#d4e6eb', gl: '#b2ccd4', win: '#164556', win2: '#2c6f86', sh: '#143c4a' },
-  { t: '#f6b39c', l: '#963c25', r: '#cf6a4f', rim: '#ffe3d8', roof: '#bf563b', g: '#eddbd3', gl: '#d4bcb1', win: '#5c2414', win2: '#933d27', sh: '#4d1f12' },
+  { t: '#dcb48a', l: '#6b4626', r: '#9c6a3e', rim: '#fbe9d4', roof: '#875a30', g: '#e8dac6', gl: '#cdb89c', win: '#3b2412', win2: '#684222', sh: '#321e0e' },
   { t: '#cfe09a', l: '#56691f', r: '#82963f', rim: '#f2f9d6', roof: '#6f8530', g: '#e0e6c9', gl: '#c6cea8', win: '#34400f', win2: '#5a6c25', sh: '#2d370d' },
 ];
 const SLATE = { t: '#b9c2d6', l: '#48516a', r: '#6f7a96', rim: '#e6ebf4', roof: '#5f6a86', g: '#d3d6de', gl: '#b3b8c5', win: '#2a3145', win2: '#47506b', sh: '#262c3c' };
+const monoPal = p => ({ t: mix(p.l, '#141821', .3), l: mix(p.l, '#0e1118', .55), r: mix(p.r, '#0e1118', .45), rim: p.rim, roof: p.l, g: p.g, gl: p.gl, win: p.t, win2: p.t, sh: '#141821', glow: p.t, s1: mix(p.l, '#0e1118', .2), s2: p.r });
 const MONO = { t: '#4c5568', l: '#1f2431', r: '#2d3445', rim: '#7fd3e6', roof: '#4c5568', g: '#c9ccd4', gl: '#aeb3bf', win: '#7fd3e6', win2: '#7fd3e6', sh: '#141821' };
 
 /* ---------- geometry ---------- */
@@ -164,7 +165,10 @@ function base(x, y) {
   return 'grass';
 }
 function layoutLots(d) {
-  const dn = d.node, iw = d.ix1 - d.x0, ih = d.iy1 - d.y0, area = iw * ih;
+  const dn = d.node;
+  let iw = d.ix1 - d.x0, ih = d.iy1 - d.y0;
+  if (SET.islands) { if (iw >= 5) iw--; if (ih >= 5) ih--; } // islands: keep a strip of shore land in front
+  const area = iw * ih;
   let sub = [];
   if (dn.members) sub = dn.members.map(m => ({ node: m, s: m.s }));
   else if (!dn.pseudo && dn.c.length) sub = dn.c.filter(k => k.s >= 0.5).map(k => ({ node: k, s: k.s }));
@@ -193,7 +197,7 @@ function fillLot(l, dmax) {
   const li = l.d.lots.indexOf(l);
   const H = Math.round(4 + (SET.islands ? 16 : 30) * Math.pow(l.dens / (dmax || 1), 0.6)); // islands: lower skyline so the channels show
   const pal = li % 3 === 1 ? variant(l.d.pal, .16) : li % 3 === 2 ? variant(l.d.pal, -.12) : l.d.pal;
-  if (l.node.f) { objs.push({ kind: 'mono', x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1, h: Math.max(10, H), pal: MONO, lot: l, s: 1 }); return; }
+  if (l.node.f) { objs.push({ kind: 'mono', x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1, h: Math.max(10, H), pal: monoPal(l.d.pal), lot: l, s: 1 }); return; }
   const used = new Set();
   const w = l.x1 - l.x0, hh = l.y1 - l.y0;
   if (w >= 2 && hh >= 2 && H >= 14) {
@@ -213,7 +217,8 @@ function fillLot(l, dmax) {
 }
 
 /* ---------- pixel drawing ---------- */
-function px(c, x, y, w, h, col) { c.fillStyle = TX(col); c.fillRect(x, y, w, h); }
+let BLD = false; // true while drawing buildings and block paving: those keep their own hue in every theme
+function px(c, x, y, w, h, col) { c.fillStyle = BLD ? TXB(col) : TX(col); c.fillRect(x, y, w, h); }
 function groundSpan(c, x0, y0, x1, y1, col) {
   const [A, , C, D] = corners(x0, y0, x1, y1), B = P(x1, y0);
   for (let x = D[0]; x < B[0]; x++) { const t = yU(x, A, D), b = yL(x, C, D); px(c, x, t, 1, b - t + 1, col); }
@@ -238,28 +243,44 @@ function drawGround(x, y) {
     const hx = R(x - 1, y) && R(x + 1, y), hy = R(x, y - 1) && R(x, y + 1);
     if (hx && !hy) { px(g, cx - 2, cy - 1, 2, 1, '#d8c76a'); px(g, cx, cy, 2, 1, '#d8c76a'); }
     else if (hy && !hx) { px(g, cx, cy - 1, 2, 1, '#d8c76a'); px(g, cx - 2, cy, 2, 1, '#d8c76a'); }
+  } else if (t.t === 'plaza' && !t.lot && SET.islands) {
+    groundSpan(g, x, y, x + 1, y + 1, (x + y) % 2 ? '#86c46e' : '#7dbb66'); spot('#6aa957', 1); spot('#9bd47f', 2); spot('#e6d49c', 3);
   } else if (t.t === 'plaza') {
-    const pal = t.d.pal; groundSpan(g, x, y, x + 1, y + 1, pal.g);
+    const pal = t.d.pal; BLD = true; groundSpan(g, x, y, x + 1, y + 1, pal.g);
     const lot = t.lot, other = (a, b) => !tiles[a] || !tiles[a][b] || tiles[a][b].lot !== lot;
     if (other(x - 1, y)) edge(g, x, y, 0, pal.gl); if (other(x, y - 1)) edge(g, x, y, 1, pal.gl);
     if (h2(x, y, 5) % 4 === 0) spot(pal.gl, 6);
-    if (SET.islands) { // sandy shore where the island meets water
-      const wet = (a, b) => !tiles[a] || !tiles[a][b] || tiles[a][b].t === 'water';
-      if (wet(x - 1, y)) edge(g, x, y, 0, '#e6d49c'); if (wet(x, y - 1)) edge(g, x, y, 1, '#e6d49c');
-      if (wet(x + 1, y)) { edge(g, x, y, 2, '#e6d49c'); const [, B, C, D] = corners(x, y, x + 1, y + 1); for (let i = C[0]; i < B[0]; i++) px(g, i, yL(i, C, D) + 1, 1, 2, '#b89f63'); }
-      if (wet(x, y + 1)) { edge(g, x, y, 3, '#e6d49c'); const [, , C, D] = corners(x, y, x + 1, y + 1); for (let i = D[0]; i < C[0]; i++) px(g, i, yL(i, C, D) + 1, 1, 2, '#9c8550'); }
+    BLD = false;
+    if (SET.islands) { // grass verge between blocks
+      const vg = (h2(x, y, 8) % 2) ? '#86c46e' : '#7dbb66';
+      if (other(x - 1, y)) { edge(g, x, y, 0, vg); } if (other(x, y - 1)) { edge(g, x, y, 1, vg); }
     }
   }
   if (window.lifeGround) lifeGround(x, y, t);
 }
+/* Islands stand on real ground: a sandy beach along the waterline and an earth cliff below the near edges. */
+function drawShores() {
+  const wet = (a, b) => !tiles[a] || !tiles[a][b] || tiles[a][b].t === 'water';
+  const land = (a, b) => tiles[a] && tiles[a][b] && tiles[a][b].t === 'plaza';
+  for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+    if (!land(x, y)) continue;
+    const [A, B, C, D] = corners(x, y, x + 1, y + 1);
+    if (wet(x - 1, y)) { edge(g, x, y, 0, '#f0dfa8'); for (let i = D[0]; i < A[0]; i++) px(g, i, yU(i, A, D) + 1, 1, 1, '#e6d49c'); }
+    if (wet(x, y - 1)) { edge(g, x, y, 1, '#f0dfa8'); for (let i = A[0]; i < B[0]; i++) px(g, i, yU(i, A, D) + 1, 1, 1, '#e6d49c'); }
+    const cliff = (x0, x1) => { for (let i = x0; i < x1; i++) { const b = yL(i, C, D); px(g, i, b, 1, 1, '#e6d49c'); px(g, i, b + 1, 1, 2, i < C[0] ? '#8a6a3e' : '#a7834e'); px(g, i, b + 3, 1, 2, i < C[0] ? '#6a4f2c' : '#8a6a3e'); px(g, i, b + 5, 1, 1, '#cfe3f5'); } };
+    if (wet(x, y + 1)) cliff(D[0], C[0]);
+    if (wet(x + 1, y)) cliff(C[0], B[0]);
+  }
+}
 function box(c, o, hOverride) {
+  BLD = true;
   const i = o.kind === 'house' ? .25 : .125;
   const h = Math.max(1, Math.round(hOverride != null ? hOverride : o.h));
   const [A, B, C, D] = corners(o.x0 + i, o.y0 + i, o.x1 - i, o.y1 - i), pal = o.pal;
   for (let x = D[0]; x < C[0]; x++) { const b = yL(x, C, D); px(c, x, b - h, 1, h + 1, pal.l); }
   for (let x = C[0]; x < B[0]; x++) { const b = yL(x, C, D); px(c, x, b - h, 1, h + 1, pal.r); }
   if (o.kind === 'mono') {
-    for (let k = 4; k < h - 1; k += 5) for (let x = D[0] + 1; x < B[0] - 1; x++) if ((x + k) % 3) px(c, x, yL(x, C, D) - k, 1, 1, x < C[0] ? '#3c6f86' : '#5aa9c2');
+    for (let k = 4; k < h - 1; k += 5) for (let x = D[0] + 1; x < B[0] - 1; x++) if ((x + k) % 3) px(c, x, yL(x, C, D) - k, 1, 1, x < C[0] ? pal.s1 : pal.s2);
   } else if (o.kind === 'tower') {
     for (let k = 3; k <= h - 3; k += 4) {
       for (let x = D[0] + 2; x < C[0] - 1; x += 2) px(c, x, yL(x, C, D) - k - 1, 1, 2, h2(x, k, o.s) % 6 === 0 ? '#ffe39a' : pal.win);
@@ -272,7 +293,7 @@ function box(c, o, hOverride) {
   const top = o.kind === 'house' ? pal.roof : pal.t;
   for (let x = D[0]; x < B[0]; x++) { const t = yU(x, A, D) - h, b = yL(x, C, D) - h; px(c, x, t, 1, b - t + 1, top); }
   for (let x = D[0]; x < B[0]; x++) px(c, x, yL(x, C, D) - h, 1, 1, pal.rim);
-  px(c, C[0], C[1] - h, 1, h, o.kind === 'mono' ? '#7fd3e6' : pal.rim);
+  px(c, C[0], C[1] - h, 1, h, o.kind === 'mono' ? pal.glow : pal.rim);
   for (let x = D[0]; x < B[0]; x++) px(c, x, yL(x, C, D), 1, 1, pal.sh);
   if (o.kind === 'house') { const my = A[1] - h + Math.floor((C[1] - A[1]) / 2); px(c, D[0] + 3, my, B[0] - D[0] - 6, 1, pal.rim); }
   if (o.kind === 'tower' && h >= 16 && hOverride == null) {
@@ -280,7 +301,8 @@ function box(c, o, hOverride) {
     px(c, cx - 3, cy - 1, 4, 2, '#c9ccd4'); px(c, cx - 3, cy + 1, 4, 1, '#8a8e98');
     if (o.land) { px(c, cx + 2, cy - 7, 1, 7, '#22211c'); px(c, cx + 2, cy - 8, 1, 1, '#e0403a'); }
   }
-  if (o.kind === 'mono') { for (let x = D[0]; x < B[0]; x++) { px(c, x, yU(x, A, D) - h, 1, 1, '#7fd3e6'); } }
+  if (o.kind === 'mono') { for (let x = D[0]; x < B[0]; x++) { px(c, x, yU(x, A, D) - h, 1, 1, pal.glow); } }
+  BLD = false;
 }
 const TREES = [
   ['..aab..', '.aaabb.', 'aaaabbb', 'aaabbbc', '.abbbc.', '..bcc..', '...t...', '...t...'],
@@ -296,6 +318,7 @@ let sinkJob = null;
 function renderWorld() {
   g.fillStyle = TX('#3b78c2'); g.fillRect(0, 0, WW, WH);
   for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) drawGround(x, y);
+  if (SET.islands) drawShores();
   const lotK = sinkJob ? sinkJob.lots : null;
   objs.forEach(o => {
     if (o.kind === 'tree') return tree(g, o);
@@ -515,7 +538,7 @@ function renderPane() {
     pane.innerHTML = '<div class="note">' + esc(S.cur.path === ROOT.path ? ROOT.n + '\\' : S.cur.path) + ' · ' + fmt(S.cur.s) + ' in ' + ds.length + ' districts</div>' +
       ds.map((d, i) => {
         const n = d.node, enter = !n.pseudo && n.c.length;
-        return row({ attr: ' data-i="' + city.dists.indexOf(d) + '"', sel: S.sel === n, lead: '<span class="sw" style="background:' + (n.f ? MONO.r : d.pal.r) + '"></span>', name: n.n, nameHtml: esc(n.n), tag: isProt(n.path) ? 'LOCKED' : '', size: fmt(n.s), go: enter ? '›' : '', share: Math.round(n.s / mx * 100), col: d.pal.r });
+        return row({ attr: ' data-i="' + city.dists.indexOf(d) + '"', sel: S.sel === n, lead: '<span class="sw" style="background:' + TXB(n.f ? monoPal(d.pal).r : d.pal.r) + '"></span>', name: n.n, nameHtml: esc(n.n), tag: isProt(n.path) ? 'LOCKED' : '', size: fmt(n.s), go: enter ? '›' : '', share: Math.round(n.s / mx * 100), col: TXB(d.pal.r) });
       }).join('');
     pane.querySelectorAll('.row').forEach(r => {
       const d = city.dists[+r.dataset.i];
@@ -600,7 +623,7 @@ function renderInfo() {
   if (!n) { el.innerHTML = '<div class="nm">' + esc(S.cur.n === ROOT.n ? ROOT.n + '\\' : S.cur.n) + '</div><div class="kv"><span>Size</span><span>' + fmt(S.cur.s) + '</span></div><div class="kv"><span>Files</span><span>' + (S.cur.k || 0).toLocaleString() + '</span></div><p style="color:var(--muted);margin:8px 0 0">Click a building to see what it is. Double-click to go inside.</p>'; return; }
   const par = n.parent || S.cur, share = par && par.s ? Math.round(n.s / par.s * 100) : 0, enter = !n.pseudo && !n.f && n.c && n.c.length;
   const t = findIn(n), junkS = !t ? 0 : Array.isArray(t.junk) ? t.junk.reduce((a, j) => a + j.s, 0) : (t.junk || 0);
-  el.innerHTML = '<div class="nm">' + esc(n.n) + '</div>' +
+  el.innerHTML = '<div class="pt"><canvas id="ptc" width="112" height="84" aria-hidden="true"></canvas><div><div class="nm">' + esc(n.n) + '</div><div class="pt-k">' + (n.f ? 'Single file' : n.pseudo ? 'Group' : 'Folder') + ' · ' + fmt(n.s) + '</div></div></div>' +
     '<div class="kv"><span>Kind</span><span>' + (n.f ? 'File' : n.pseudo ? 'Group' : 'Folder') + '</span></div>' +
     '<div class="kv"><span>Size</span><span>' + fmt(n.s) + '</span></div>' +
     (par ? '<div class="kv"><span>Share of ' + esc(par.n.length > 12 ? par.n.slice(0, 11) + '…' : par.n) + '</span><span>' + share + '%</span></div>' : '') +
@@ -610,13 +633,29 @@ function renderInfo() {
     (!n.pseudo ? '<div class="path">' + esc(n.path) + '</div>' : '') +
     (isProt(n.path) ? '<div class="lockd">Protected. Windows needs this, so Disk City won\'t touch it.</div>' : junkS ? '<div class="warn">' + fmt(junkS) + ' of junk inside. See Cleanup.</div>' : '') +
     '<div class="btns">' + (enter ? '<button class="pbtn" id="goIn">GO INSIDE</button>' : '') + (!n.pseudo ? '<button class="pbtn" id="cp">COPY PATH</button>' : '') + (NATIVE && !n.pseudo ? '<button class="pbtn" id="rv">SHOW IN EXPLORER</button>' : '') + '</div>';
+  drawPortrait($('ptc'), t);
   if (enter) $('goIn').onclick = () => setCur(n);
   if (NATIVE && !n.pseudo) $('rv').onclick = () => APP.reveal(n.path).catch(e => toast('Couldn’t open Explorer: ' + e));
   if (!n.pseudo) $('cp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(n.path).then(() => toast('Copied ' + n.path), () => toast(n.path)); };
 }
+/* A framed close-up of the selected block, drawn with the same pixel code as the map. */
+const PTW = document.createElement('canvas'); PTW.width = WW; PTW.height = WH;
+function drawPortrait(cnv, t) {
+  if (!cnv || !t) return;
+  const pc = PTW.getContext('2d'); pc.clearRect(0, 0, WW, WH);
+  const lots = t.lots ? t.lots : [t], set = new Set(lots), x0 = t.x0, y0 = t.y0, x1 = t.ix1 || t.x1, y1 = t.iy1 || t.y1;
+  const pal = (t.d || t).pal; BLD = true; groundSpan(pc, x0, y0, x1, y1, pal.g); BLD = false;
+  let top = 0; objs.forEach(o => { if (o.lot && set.has(o.lot)) { if (o.kind === 'tree') tree(pc, o); else { box(pc, o); top = Math.max(top, o.h); } } });
+  const [A, B, C, D] = corners(x0, y0, x1, y1), bx = D[0] - 2, by = A[1] - top - 12, bw = B[0] - D[0] + 4, bh = C[1] - by + 3;
+  const c2 = cnv.getContext('2d'); c2.imageSmoothingEnabled = false;
+  c2.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--water').trim() || '#3b78c2'; c2.fillRect(0, 0, cnv.width, cnv.height);
+  const k = Math.max(.5, Math.min(cnv.width / bw, cnv.height / bh)), s = k >= 1 ? Math.floor(k) : k;
+  const dw = bw * s, dh = bh * s; c2.drawImage(PTW, bx, by, bw, bh, Math.round((cnv.width - dw) / 2), Math.round((cnv.height - dh) / 2), dw, dh);
+}
 function renderMoney() {
   const used = DRIVE.total - DRIVE.free;
-  $('money').innerHTML = '<span>FREE <b>' + fmt(DRIVE.free) + '</b></span><span>USED <b>' + fmt(used) + '</b></span><span>RECYCLE BIN <b>' + fmt(binNode.s) + '</b></span><span>INDEXED <b>' + DATA.files.toLocaleString() + '</b> FILES</span><span class="m-note">Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' : ' · browser preview') + '</span>';
+  const res = (ic, label, val) => '<span class="res" title="' + label + '"><i class="ic ic-' + ic + '"></i><small>' + label + '</small><b>' + val + '</b></span>';
+  $('money').innerHTML = res('free', 'FREE', fmt(DRIVE.free)) + res('used', 'USED', fmt(used)) + res('bin', 'RECYCLE BIN', fmt(binNode.s)) + res('files', 'FILES', DATA.files.toLocaleString()) + '<span class="m-note">Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' : ' · browser preview') + '</span>';
   if (NATIVE) $('rescan').onclick = () => APP.rescan();
 }
 

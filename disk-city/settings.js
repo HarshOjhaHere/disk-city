@@ -39,6 +39,21 @@
     pastel: c => mixc(c, '#ffffff', .36),
     contrast: c => { const [r, g, b] = hex(c), m = (r + g + b) / 3; const s = v => (m + (v - m) * 1.6 - 128) * 1.18 + 128; return toHex(s(r), s(g), s(b)); },
   };
+  /* Buildings keep their own hue in every theme, so folders and files stay easy to tell apart. */
+  const desat = (c, k) => { const [r, g, b] = hex(c), m = (r + g + b) / 3; return toHex(r + (m - r) * k, g + (m - g) * k, b + (m - b) * k); };
+  const BRULES = {
+    classic: c => c,
+    night: c => LIGHTS.has(c) ? c : mixc(desat(c, .15), '#141a30', .42),
+    pocket: c => mixc(desat(c, .2), '#0f380f', .14),
+    pastel: c => mixc(c, '#ffffff', .3),
+    contrast: RULES.contrast,
+  };
+  let bcache = new Map();
+  window.TXB = c => {
+    let o = bcache.get(c); if (o) return o;
+    if (typeof c !== 'string' || c[0] !== '#') return c;
+    o = (BRULES[cfg.theme] || BRULES.classic)(c.toLowerCase()); bcache.set(c, o); return o;
+  };
   const WATER = { '#3b78c2': 0, '#3f7ec7': .05, '#6aa3dd': .3, '#2c5f9c': -.18 };
   let cache = new Map();
   /* Every map color goes through here (city.js px()). */
@@ -53,7 +68,7 @@
 
   const SIZES = { m: [16, 14, 18], l: [18, 16, 20], xl: [20, 18, 23] };
   function apply() {
-    cache = new Map();
+    cache = new Map(); bcache = new Map();
     const t = THEMES[cfg.theme] || THEMES.classic, root = document.documentElement.style;
     Object.entries(t.ui).forEach(([k, v]) => root.setProperty('--' + k, v));
     if (cfg.accent) root.setProperty('--green', cfg.accent);
@@ -62,9 +77,11 @@
     const clear = cfg.font === 'clear';
     root.setProperty('--font', clear ? "'Segoe UI', system-ui, sans-serif" : "'DotGothic16', monospace");
     root.setProperty('--font-s', clear ? "'Segoe UI', system-ui, sans-serif" : "'Pixelify Sans', monospace");
+    root.setProperty('--bev-hi', mixc(t.ui.paper2, '#ffffff', .5)); root.setProperty('--bev-lo', mixc(t.ui.paper, '#000000', .3));
+    const acc = cfg.accent || t.ui.green; root.setProperty('--hd-hi', mixc(acc, '#ffffff', .3)); root.setProperty('--hd-lo', mixc(acc, '#000000', .35));
     root.setProperty('--water', window.TX('#3b78c2')); root.setProperty('--water2', window.TX('#2c5f9c'));
     document.documentElement.dataset.theme = cfg.theme;
-    if (typeof renderWorld === 'function' && window.__cityReady) renderWorld();
+    if (typeof renderWorld === 'function' && window.__cityReady) { renderWorld(); renderPane(); renderInfo(); }
   }
   window.applySettings = apply;
   apply();

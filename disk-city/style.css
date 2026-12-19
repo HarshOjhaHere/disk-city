@@ -219,3 +219,45 @@ body{line-height:1.4}
 .cust-note{font-size:var(--ts);color:var(--muted);margin:12px 0 0}
 .mdl .hd{font-size:var(--t)}
 .mdl-b{font-size:var(--t)}
+
+/* ---------- strategy-game frame (v13): carved panels, studded plaques, resource bar, command tiles ---------- */
+:root{--bev-hi:#fffaf0;--bev-lo:#a89c74;--hd-hi:#5f9a68;--hd-lo:#1e4f26}
+.top{box-shadow:inset 0 -3px 0 var(--bev-lo),inset 0 3px 0 var(--bev-hi)}
+.side,.right{box-shadow:inset 3px 3px 0 var(--bev-hi),inset -3px -3px 0 var(--bev-lo)}
+.hd{position:relative;padding-left:24px;box-shadow:inset 0 2px 0 var(--hd-hi),inset 0 -2px 0 var(--hd-lo)}
+.hd::before{content:'';position:absolute;left:8px;top:50%;width:8px;height:8px;margin-top:-4px;background:var(--green-ink);box-shadow:inset -2px -2px 0 var(--hd-lo),0 0 0 2px var(--hd-lo)}
+.pbtn{box-shadow:inset 2px 2px 0 var(--bev-hi),inset -2px -2px 0 var(--bev-lo),2px 2px 0 var(--ink)}
+.pbtn.primary{box-shadow:inset 2px 2px 0 var(--red2),inset -2px -2px 0 #7a1d16,2px 2px 0 var(--ink)}
+.pbtn:active{box-shadow:inset -2px -2px 0 var(--bev-hi),inset 2px 2px 0 var(--bev-lo)}
+.lbl,.toast,.tip,.mk-box{box-shadow:inset 1px 1px 0 var(--bev-hi),inset -1px -1px 0 var(--bev-lo),2px 2px 0 rgba(0,0,0,.35)}
+.mdl,.cust-card{box-shadow:inset 3px 3px 0 var(--bev-hi),inset -3px -3px 0 var(--bev-lo),6px 6px 0 rgba(0,0,0,.35)}
+.mm-wrap{box-shadow:inset 0 0 0 3px var(--hd-lo),inset 0 0 0 5px var(--hd-hi)}
+
+/* pixel icons: drawn as masks so they take the theme's text color */
+.ic{display:inline-block;width:18px;height:18px;flex:none;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;image-rendering:pixelated}
+.ic-free{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M0 1h12v2H0zM1 3h10v9H1zM3 5h6v5H3z'/></svg>")}
+.ic-used{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M0 6h5v6H0zM2 8h1v2H2zM7 6h5v6H7zM9 8h1v2H9zM3 0h6v5H3zM5 2h2v1H5z'/></svg>")}
+.ic-bin{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M4 0h4v1H4zM1 1h10v2H1zM2 4h8v8H2zM4 6h1v4H4zM7 6h1v4H7z'/></svg>")}
+.ic-files{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M2 0h6v1h1v1h1v1h1v9H2zM4 5h5v1H4zM4 7h5v1H4zM4 9h3v1H4z'/></svg>")}
+.ic-city{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M0 5h4v7H0zM1 7h1v1H1zM5 1h3v11H5zM6 3h1v1H6zM6 6h1v1H6zM9 3h3v9H9zM10 5h1v1h-1z'/></svg>")}
+.ic-find{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M2 0h4v1h1v1h1v4H7v1H6v1H2V7H1V6H0V2h1V1h1zM2 2v4h4V2zM8 7h1v1h1v1h1v1h1v2h-2v-1H9V9H8V8H7V7z'/></svg>")}
+.ic-broom{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path fill-rule='evenodd' d='M9 0h2v6H9zM4 6h8v2H4zM3 8h9v4H3zM5 10h1v2H5zM8 10h1v2H8z'/></svg>")}
+
+/* resource bar */
+.money{gap:8px;padding:5px 10px;box-shadow:inset 0 3px 0 var(--bev-hi),inset 0 -3px 0 var(--bev-lo)}
+.res{display:flex;align-items:center;gap:6px;padding:2px 10px 2px 6px;border:2px solid var(--ink);background:var(--paper);box-shadow:inset 2px 2px 0 var(--bev-lo),inset -2px -2px 0 var(--bev-hi)}
+.res small{font-size:var(--ts);color:var(--muted)}
+.res b{font-weight:400;color:var(--green)}
+.res .ic{color:var(--ink)}
+
+/* command tiles */
+.mb{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;justify-items:start;padding:6px 14px;box-shadow:inset 3px 3px 0 var(--bev-hi),inset -3px -3px 0 var(--bev-lo)}
+.mb .ic{grid-row:1 / 3;width:34px;height:34px;border:2px solid currentColor;-webkit-mask:none;mask:none;background:none;position:relative}
+.mb .ic::after{content:'';position:absolute;inset:5px;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+.mb.on{box-shadow:inset 3px 3px 0 rgba(0,0,0,.45),inset -3px -3px 0 rgba(255,255,255,.12)}
+
+/* selection portrait */
+.pt{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.pt canvas{width:112px;height:84px;flex:none;image-rendering:pixelated;border:2px solid var(--ink);box-shadow:inset 0 0 0 2px var(--hd-lo),3px 3px 0 var(--bev-lo)}
+.pt .nm{margin:0}
+.pt-k{color:var(--muted);font-size:var(--ts)}
