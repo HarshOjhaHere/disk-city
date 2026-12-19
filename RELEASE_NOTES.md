@@ -1,3 +1,8 @@
+# Disk City 0.4.1
+
+**Fix:** with colorblind-safe colors on, the map could go blank (white) in some folders and stay blank after a restart.
+It draws again now. Click UPDATES to get it.
+
 # Disk City 0.4.0
 
 New in this version:

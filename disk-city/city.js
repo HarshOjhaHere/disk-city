@@ -253,7 +253,8 @@ function layoutLots(d) {
   });
 }
 const mix = (h, t, k) => { const p = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), A = p(h), B = p(t); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
-const variant = (pal, k) => { const o = {}; for (const key in pal) o[key] = mix(pal[key], k > 0 ? '#ffffff' : '#1a1a24', Math.abs(k)); return o; };
+// only the colors are shaded: a palette can also carry other values (the colorblind pattern number)
+const variant = (pal, k) => { const o = {}; for (const key in pal) o[key] = typeof pal[key] === 'string' && pal[key][0] === '#' ? mix(pal[key], k > 0 ? '#ffffff' : '#1a1a24', Math.abs(k)) : pal[key]; return o; };
 function fillLot(l, dmax) {
   const r = rng(hash(l.node.path || l.node.n));
   const li = l.d.lots.indexOf(l);
