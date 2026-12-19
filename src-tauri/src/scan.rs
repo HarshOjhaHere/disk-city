@@ -36,6 +36,13 @@ pub struct Drive {
     free: f64,
 }
 
+impl Drive {
+    #[allow(dead_code)]
+    pub fn used_bytes(&self) -> u64 {
+        ((self.total - self.free) * MB as f64) as u64
+    }
+}
+
 struct Node {
     n: String,
     s: u64,
@@ -52,7 +59,64 @@ struct Item {
     cat: Option<&'static str>,
 }
 
-struct Ctx {
+/// One entry of a folder listing, from the file system or from the NTFS file table.
+pub(crate) struct Ent {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+    pub mtime: u64,
+    /// links, junctions, cloud placeholders, other volumes: never walked or counted
+    pub skip: bool,
+    /// the folder's record number when the source is the file table
+    pub id: u32,
+}
+
+/// Where folder listings come from.
+pub(crate) trait Source: Sync {
+    fn list(&self, ctx: &Ctx, path: &Path, id: u32) -> Option<Vec<Ent>>;
+}
+
+/// The normal way: ask the file system, folder by folder.
+pub(crate) struct FsSource;
+impl Source for FsSource {
+    fn list(&self, ctx: &Ctx, path: &Path, _id: u32) -> Option<Vec<Ent>> {
+        let rd = fs::read_dir(path).ok()?;
+        Some(
+            rd.flatten()
+                .filter_map(|e| {
+                    // A DirEntry's metadata does not follow links, and on Windows it comes with the listing.
+                    let md = e.metadata().ok()?;
+                    Some(Ent {
+                        name: e.file_name().to_string_lossy().into_owned(),
+                        dir: md.is_dir(),
+                        size: if md.is_dir() { 0 } else { disk_size(&md) },
+                        mtime: md.modified().map(secs).unwrap_or(0),
+                        skip: skip_entry(ctx, &md),
+                        id: 0,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+/// FNV-1a of a lowercase path: the key of the per-folder totals the live watcher keeps.
+pub fn fnv(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+pub fn key(p: &Path) -> u64 {
+    fnv(&lower(p))
+}
+
+/// (folder key, bytes of the files directly in it, bytes of everything under it)
+pub type IdxEntry = [u64; 3];
+
+pub(crate) struct Ctx {
     files: AtomicU64,
     bytes: AtomicU64,
     unreadable: AtomicU64,
@@ -72,6 +136,7 @@ struct Ctx {
     #[allow(dead_code)]
     root_dev: Option<u64>,
     month_ago: u64,
+    idx: Mutex<Vec<IdxEntry>>,
 }
 
 pub fn mb(b: u64) -> f64 {
@@ -82,7 +147,7 @@ fn secs(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn lower(p: &Path) -> String {
+pub fn lower(p: &Path) -> String {
     let s = p.to_string_lossy().to_lowercase();
     if s.len() > 1 { s.trim_end_matches(MAIN_SEPARATOR).to_string() } else { s }
 }
@@ -313,66 +378,58 @@ fn junk_cat(ctx: &Ctx, name: &str, full: &Path, parent: &Path) -> Option<&'stati
     None
 }
 
-fn scan_dir(ctx: &Ctx, path: &Path, name: String, depth: u32, in_junk: bool) -> Node {
-    let mut node = Node { n: name, s: 0, k: 0, m: String::new(), f: false, c: Vec::new() };
-    if let Ok(t) = fs::metadata(path).and_then(|m| m.modified()) {
-        node.m = day(secs(t));
-    }
+fn scan_dir<S: Source>(ctx: &Ctx, src: &S, path: &Path, id: u32, name: String, mtime: u64, depth: u32, in_junk: bool) -> Node {
+    let mut node = Node { n: name, s: 0, k: 0, m: day(mtime), f: false, c: Vec::new() };
     if depth <= 3 {
         if let Ok(mut c) = ctx.current.lock() {
             *c = path.to_string_lossy().into_owned();
         }
     }
-    let rd = match fs::read_dir(path) {
-        Ok(r) => r,
-        Err(_) => {
+    let ents = match src.list(ctx, path, id) {
+        Some(v) => v,
+        None => {
             ctx.unreadable.fetch_add(1, Relaxed);
             return node;
         }
     };
     let in_downloads = under(&lower(path), &ctx.downloads) || lower(path) == ctx.downloads;
     let mut dirs = Vec::new();
-    for e in rd.flatten() {
-        // A DirEntry's metadata does not follow links on either platform.
-        let md = match e.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        if skip_entry(ctx, &md) {
+    for e in ents {
+        if e.skip {
             continue;
         }
-        let fname = e.file_name().to_string_lossy().into_owned();
-        if md.is_dir() {
-            let p = e.path();
+        if e.dir {
+            let p = path.join(&e.name);
             if !ctx.skip.contains(&lower(&p)) {
-                dirs.push((p, fname));
+                dirs.push((p, e.name, e.id, e.mtime));
             }
             continue;
         }
-        let size = disk_size(&md);
+        let size = e.size;
         node.s += size;
         node.k += 1;
         ctx.files.fetch_add(1, Relaxed);
         ctx.bytes.fetch_add(size, Relaxed);
-        let mt = md.modified().map(secs).unwrap_or(0);
+        let mt = e.mtime;
         if size >= 100 * MB {
-            let p = e.path().to_string_lossy().into_owned();
+            let p = path.join(&e.name).to_string_lossy().into_owned();
             ctx.big.lock().unwrap().push(Item { p, s: size, m: day(mt), cat: None });
-            node.c.push(Node { n: fname.clone(), s: size, k: 1, m: day(mt), f: true, c: Vec::new() });
+            node.c.push(Node { n: e.name.clone(), s: size, k: 1, m: day(mt), f: true, c: Vec::new() });
         }
         if in_downloads && size > 10 * MB && mt < ctx.month_ago {
-            let ext = Path::new(&fname).extension().map(|x| x.to_string_lossy().to_lowercase());
+            let ext = Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_lowercase());
             if ext.map_or(false, |x| INSTALLER_EXT.contains(&x.as_str())) {
-                let p = e.path().to_string_lossy().into_owned();
+                let p = path.join(&e.name).to_string_lossy().into_owned();
                 ctx.installers.lock().unwrap().push(Item { p, s: size, m: day(mt), cat: None });
             }
         }
     }
+    let direct = node.s;
     let kids: Vec<(Node, Option<&'static str>, PathBuf)> = dirs
         .into_par_iter()
-        .map(|(p, n)| {
+        .map(|(p, n, cid, mt)| {
             let cat = if in_junk { None } else { junk_cat(ctx, &n, &p, path) };
-            let ch = scan_dir(ctx, &p, n, depth + 1, in_junk || cat.is_some());
+            let ch = scan_dir(ctx, src, &p, cid, n, mt, depth + 1, in_junk || cat.is_some());
             (ch, cat, p)
         })
         .collect();
@@ -390,6 +447,7 @@ fn scan_dir(ctx: &Ctx, path: &Path, name: String, depth: u32, in_junk: bool) -> 
         }
         node.c.push(ch);
     }
+    ctx.idx.lock().unwrap().push([key(path), direct, node.s]);
     // Keep only what is big enough to draw, like the Python scanner.
     let minimum = (40 * MB).max((node.s as f64 * 0.004) as u64);
     node.c.sort_by(|a, b| b.s.cmp(&a.s));
@@ -429,7 +487,15 @@ fn items(mut v: Vec<Item>, limit: usize) -> Value {
     )
 }
 
-pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
+/// Scans with the normal file-system walk, reporting progress to the window.
+pub fn scan(root: &Path, app: &AppHandle) -> Result<(String, Vec<IdxEntry>), String> {
+    scan_with(root, &FsSource, &|v: Value| {
+        let _ = app.emit("scan-progress", v);
+    })
+}
+
+/// Scans `root` with any source. `progress` gets {files, bytes, used, path} about five times a second.
+pub(crate) fn scan_with<S: Source>(root: &Path, src: &S, progress: &(dyn Fn(Value) + Sync)) -> Result<(String, Vec<IdxEntry>), String> {
     let t0 = Instant::now();
     let home = home_dir();
     let temp = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
@@ -472,21 +538,20 @@ pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
         bin_path,
         root_dev,
         month_ago: secs(SystemTime::now()).saturating_sub(30 * 86400),
+        idx: Mutex::new(Vec::new()),
     };
+    let root_mtime = fs::metadata(root).and_then(|m| m.modified()).map(secs).unwrap_or(0);
     let used = used_bytes(root);
     let done = AtomicBool::new(false);
     let tree = std::thread::scope(|s| {
         s.spawn(|| {
             while !done.load(Relaxed) {
                 let cur = ctx.current.lock().map(|c| c.clone()).unwrap_or_default();
-                let _ = app.emit(
-                    "scan-progress",
-                    json!({ "files": ctx.files.load(Relaxed), "bytes": ctx.bytes.load(Relaxed), "used": used, "path": cur }),
-                );
+                progress(json!({ "files": ctx.files.load(Relaxed), "bytes": ctx.bytes.load(Relaxed), "used": used, "path": cur }));
                 std::thread::sleep(Duration::from_millis(200));
             }
         });
-        let t = scan_dir(&ctx, root, label.clone(), 0, false);
+        let t = scan_dir(&ctx, src, root, 5, label.clone(), root_mtime, 0, false);
         done.store(true, Relaxed);
         t
     });
@@ -505,7 +570,24 @@ pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
         "big": items(ctx.big.into_inner().unwrap(), 80),
         "tree": to_json(&tree),
     });
-    serde_json::to_string(&data).map_err(|e| e.to_string())
+    let json = serde_json::to_string(&data).map_err(|e| e.to_string())?;
+    Ok((json, ctx.idx.into_inner().unwrap()))
+}
+
+/// The totals index as bytes (little-endian u64 triples) and back.
+pub fn idx_bytes(v: &[IdxEntry]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 24);
+    for e in v {
+        for x in e {
+            out.extend_from_slice(&x.to_le_bytes());
+        }
+    }
+    out
+}
+pub fn idx_from(b: &[u8]) -> Vec<IdxEntry> {
+    b.chunks_exact(24)
+        .map(|c| [0, 8, 16].map(|o| u64::from_le_bytes(c[o..o + 8].try_into().unwrap())))
+        .collect()
 }
 
 #[cfg(test)]
@@ -529,6 +611,16 @@ mod tests {
         assert!(under(&format!("{s}a{s}b"), &format!("{s}a")));
         assert!(!under(&format!("{s}ab"), &format!("{s}a")));
         assert!(!under(&format!("{s}a"), &format!("{s}a")));
+    }
+    #[test]
+    fn idx_round_trip() {
+        let v = vec![[1, 2, 3], [u64::MAX, 0, 7]];
+        assert_eq!(idx_from(&idx_bytes(&v)), v);
+    }
+    #[test]
+    fn keys_ignore_case_and_trailing_slash() {
+        let s = MAIN_SEPARATOR;
+        assert_eq!(key(Path::new(&format!("{s}Ab{s}C{s}"))), key(Path::new(&format!("{s}ab{s}c"))));
     }
     #[test]
     fn finds_drives() {

@@ -80,19 +80,25 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 | Sound effects | quiet clicks and booms on selecting, tabs, the bomb and the islands · Customize → Sound effects turns them off |
 | Small windows | side panels fold to icons and the bottom bar goes compact on their own; picking a tab opens its list |
 | The islands around the city | about 20 islands, new each launch: a working volcano (click it), a pirate ship (click it), a fishing village, a port, a farm, a temple, hot springs, a waterfall and more · hover one to see its name |
+| Tour | a short tour on first launch · Customize → Replay the tour |
+| Practice files | the tour's last step makes about 50 MB of harmless files in Documents › Disk City Practice, marked "safe to blow up", so you can try the bomb |
+| Touchpad | pinch to zoom toward the cursor, two fingers to pan · a mouse wheel zooms |
+| Keyboard | Tab moves between buttons and lists, arrows pick buildings, Enter goes in, Delete demolishes (it asks first), `?` shows every shortcut |
+| Colorblind-safe | Customize → Building colors: colors most people can tell apart, plus patterns on buildings |
+| Planes | five from different eras (biplane, prop fighter, propliner, jumbo jet, stealth jet), picked in Customize |
+| ● LIVE | the city follows changes on the drive within a few seconds, without rescanning |
+| TURBO (Windows) | reads the drive's file table directly, like Everything. Much faster; Windows asks for admin permission first |
 
 ## Coming next
 
-- Faster scanning that reads the drive's file table (like Everything) and stays up to date.
-- Colorblind-safe palettes and full keyboard use.
-- Signed installers, so Windows and macOS stop warning.
+- Signed installers, so Windows and macOS stop warning. The build is ready for it: see [SIGNING.md](SIGNING.md).
 - Fully local: no uploads, no accounts, no telemetry.
 
 ## Layout
 
 ```
-disk-city/   the viewer (index.html, boot.js, city.js, life.js, style.css, fonts/, data.sample.js)
-src-tauri/   the desktop app for Windows and Mac: Rust scanner, Recycle Bin / Trash moves, safety checks
+disk-city/   the viewer (index.html, boot.js, city.js, life.js, islands.js, planes.js, tour.js, style.css, fonts/, data.sample.js)
+src-tauri/   the desktop app for Windows and Mac: Rust scanner, file-table (MFT) reader, live watcher, practice files, Recycle Bin / Trash moves, safety checks
 .github/     the build that makes the Mac and Windows installers
 scripts/     copy-web.mjs (viewer → dist/), copy-fonts.mjs, make_icon.py
 scanner/     scan.py (read-only scanner for the browser preview), make_sample.py, scan.cs (unused)

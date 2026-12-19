@@ -47,7 +47,7 @@ const PROT = MAC ? /^\/(system|library|usr|bin|sbin|private|cores|applications|o
 const isProt = p => PROT.test(p || '');
 const KNOWN_CACHE = /^(d3dscache|dxcache|nv_cache|gpucache|code cache|shadercache|grshadercache|inetcache|crashdumps|cache_data)$/i;
 const checkFirst = j => (j.cat === 'Caches' && j.s > 2048 && !KNOWN_CACHE.test(j.name)) || (j.cat === 'Old installers' && /\.(zip|rar|7z)$/i.test(j.name));
-const CATS = ['Temp files', 'Caches', 'Developer junk', 'Old installers'];
+const CATS = ['Practice files', 'Temp files', 'Caches', 'Developer junk', 'Old installers'];
 const JUNK = DATA.junk.map(j => ({ ...j })).concat(DATA.installers.map(j => ({ ...j, cat: 'Old installers' })));
 JUNK.forEach((j, i) => { j.id = i; j.name = baseName(j.p); j.dir = j.p.slice(0, j.p.length - j.name.length - 1); j.sel = false; j.removed = false; });
 const BIN_DIR = MAC ? 'Trash' : '$Recycle.Bin';
@@ -55,6 +55,51 @@ let binNode = ROOT.c.find(k => k.n.toLowerCase() === BIN_DIR.toLowerCase());
 if (!binNode) { binNode = { n: BIN_DIR, s: 0, k: 0, m: '', c: [], parent: ROOT, path: joinP(ROOT.path, BIN_DIR), depth: 1 }; ROOT.c.push(binNode); }
 const DRIVE = DATA.drives.find(d => d.n.toUpperCase() === DATA.root.toUpperCase()) || { n: DATA.root, total: ROOT.s, free: 0 };
 let removedMB = 0;
+/* Puts a folder into the tree (making missing parents). counted: its bytes are already inside the
+   parents' totals (it was on disk at scan time); otherwise the parents grow by its size. */
+function graft(path, sizeMB, counted) {
+  const ch = chain(path), segs = path.slice(ROOT.path.length).split(SEP).filter(Boolean);
+  let n = ch[ch.length - 1]; const made = [];
+  for (let i = ch.length - 1; i < segs.length; i++) {
+    const k = { n: segs[i], s: 0, k: 0, m: '', c: [], parent: n, path: joinP(n.path, segs[i]), depth: n.depth + 1 };
+    n.c.push(k); ALL.push(k); byPath.set(k.path.toLowerCase(), k); made.push(k); n = k;
+  }
+  const d = sizeMB - n.s;
+  if (d) for (let p = n; p; p = p.parent) { if (counted && !made.includes(p)) break; p.s = Math.max(0, p.s + d); }
+  for (let p = n; p.parent; p = p.parent) p.parent.c.sort((a, b) => b.s - a.s);
+  return n;
+}
+/* Practice files: made by the app (or simulated in the browser preview), always safe to blow up. */
+const isPractice = p => !!(window.PRACTICE && p && inside(p.toLowerCase(), PRACTICE.toLowerCase()));
+function addPractice(info, counted) {
+  if (!info || !info.path) return 0;
+  window.PRACTICE = info.path; let added = 0;
+  info.items.forEach(it => {
+    const old = JUNK.find(j => j.p.toLowerCase() === it.p.toLowerCase());
+    if (old && !old.removed) return;
+    graft(it.p, it.s, counted);
+    const j = old || { id: JUNK.length, p: it.p, s: it.s, m: '', cat: 'Practice files' };
+    j.s = it.s; j.name = baseName(it.p); j.dir = it.p.slice(0, it.p.length - j.name.length - 1); j.sel = false; j.removed = false;
+    if (old) { if (old.at) { binNode.s = Math.max(0, binNode.s - it.s); removedMB -= it.s; } old.at = 0; } else JUNK.push(j);
+    added++;
+  });
+  return added;
+}
+window.makePractice = async () => {
+  let info;
+  if (NATIVE) { try { info = await APP.makePractice(); } catch (e) { toast('Couldn’t make practice files: ' + e); return false; } }
+  else {
+    const base = joinP(joinP(joinP(joinP(ROOT.path, MAC ? 'Users' : 'Users'), 'You'), 'Documents'), 'Disk City Practice');
+    info = { path: base, items: [['Old Downloads', 19], ['Screen Recordings', 18], ['Game Replays', 11], ['Temp Junk', 2]].map(([n, s]) => ({ p: joinP(base, n), s })) };
+  }
+  if (window.markOwn) markOwn([info.path]); // the watcher will see these files being written: already counted
+  addPractice(info, false);
+  JUNK.forEach(j => { if (j.cat === 'Practice files' && !j.removed) j.sel = true; });
+  S.open['Practice files'] = true;
+  const ch = chain(info.path), host = ch[Math.max(0, ch.length - 3)];
+  setCur(host, () => { setMode('cleanup'); const n = byPath.get(info.path.toLowerCase()); if (n) select(n); toast('Practice files are ready and marked. Press DEMOLISH to see the bomb. They are only filler.'); });
+  return true;
+};
 function applyRemove(j, sign) {
   chain(j.p).slice(1).forEach(n => { n.s = Math.max(0, n.s - sign * j.s); });
   binNode.s += sign * j.s; removedMB += sign * j.s; j.removed = sign > 0; j.sel = false;
@@ -72,6 +117,14 @@ const PAL = [
   { t: '#dcb48a', l: '#6b4626', r: '#9c6a3e', rim: '#fbe9d4', roof: '#875a30', g: '#e8dac6', gl: '#cdb89c', win: '#3b2412', win2: '#684222', sh: '#321e0e' },
   { t: '#cfe09a', l: '#56691f', r: '#82963f', rim: '#f2f9d6', roof: '#6f8530', g: '#e0e6c9', gl: '#c6cea8', win: '#34400f', win2: '#5a6c25', sh: '#2d370d' },
 ];
+/* Colorblind-safe set: hues from the Okabe-Ito palette, each with its own wall pattern,
+   so neighbours differ in pattern as well as color. */
+const mixH = (h, t, k) => { const p = q => [1, 3, 5].map(i => parseInt(q.slice(i, i + 2), 16)), A = p(h), B = p(t); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
+const PAL_CB = ['#0072b2', '#e69f00', '#56b4e9', '#d55e00', '#009e73', '#cc79a7', '#f0e442', '#8c8c8c', '#7a5c3a'].map((b, i) => ({
+  t: mixH(b, '#ffffff', .4), l: mixH(b, '#1a1a24', .45), r: b, rim: mixH(b, '#ffffff', .75), roof: mixH(b, '#000000', .2), g: mixH(b, '#e8e8e8', .8), gl: mixH(b, '#c8c8c8', .7),
+  win: mixH(b, '#000000', .6), win2: mixH(b, '#000000', .4), sh: mixH(b, '#000000', .65), pat: i + 1 }));
+const pals = () => SET.palette === 'cb' ? PAL_CB : PAL;
+window.setPalette = () => { if (!window.__cityReady) return; buildCity(); renderWorld(); renderPane(); renderInfo(); };
 const SLATE = { t: '#b9c2d6', l: '#48516a', r: '#6f7a96', rim: '#e6ebf4', roof: '#5f6a86', g: '#d3d6de', gl: '#b3b8c5', win: '#2a3145', win2: '#47506b', sh: '#262c3c' };
 const monoPal = p => ({ t: mix(p.l, '#141821', .3), l: mix(p.l, '#0e1118', .55), r: mix(p.r, '#0e1118', .45), rim: p.rim, roof: p.l, g: p.g, gl: p.gl, win: p.t, win2: p.t, sh: '#141821', glow: p.t, s1: mix(p.l, '#0e1118', .2), s2: p.r });
 const MONO = { t: '#4c5568', l: '#1f2431', r: '#2d3445', rim: '#7fd3e6', roof: '#4c5568', g: '#c9ccd4', gl: '#aeb3bf', win: '#7fd3e6', win2: '#7fd3e6', sh: '#141821' };
@@ -84,7 +137,7 @@ const yU = (x, A, D) => x < A[0] ? D[1] - Math.floor((x - D[0]) / 2) : A[1] + Ma
 const yL = (x, C, D) => x < C[0] ? D[1] + Math.floor((x - D[0]) / 2) : C[1] - Math.floor((x - C[0]) / 2);
 
 /* ---------- state ---------- */
-const S = { cur: ROOT, mode: 'space', sel: null, hover: null, zoom: 2, q: '', open: { 'Temp files': true, 'Caches': false, 'Developer junk': true, 'Old installers': true }, follow: false, time: 0 };
+const S = { cur: ROOT, mode: 'space', sel: null, hover: null, zoom: 2, q: '', open: { 'Practice files': true, 'Temp files': true, 'Caches': false, 'Developer junk': true, 'Old installers': true }, follow: false, time: 0 };
 let city = null, tiles = [], objs = [], waterPts = [], roadSet = new Set(), cars = [];
 const world = document.createElement('canvas'); world.width = WW; world.height = WH;
 const g = world.getContext('2d');
@@ -129,7 +182,7 @@ function buildCity() {
     if (x1 <= x0 || y1 <= y0) return;
     if (SET.islands) { if (x1 - x0 >= 4) x0++; if (y1 - y0 >= 4) y0++; } // islands: a channel on the near side too
     const n = r.it.node;
-    const pal = isProt(n.path) ? SLATE : n.pseudo ? (n.files ? PAL[4] : PAL[8]) : PAL[pi++ % PAL.length];
+    const PL = pals(), pal = isProt(n.path) ? SLATE : n.pseudo ? (n.files ? PL[4] : PL[8]) : PL[pi++ % PL.length];
     const d = { node: n, x0, y0, x1, y1, ix1: x1 - x0 >= 2 ? x1 - 1 : x1, iy1: y1 - y0 >= 2 ? y1 - 1 : y1, pal, lots: [], maxH: 0, junk: 0 };
     for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) {
       const inner = x < d.ix1 && y < d.iy1;
@@ -288,6 +341,10 @@ function box(c, o, hOverride) {
   const [A, B, C, D] = corners(o.x0 + i, o.y0 + i, o.x1 - i, o.y1 - i), pal = o.pal;
   for (let x = D[0]; x < C[0]; x++) { const b = yL(x, C, D); px(c, x, b - h, 1, h + 1, pal.l); }
   for (let x = C[0]; x < B[0]; x++) { const b = yL(x, C, D); px(c, x, b - h, 1, h + 1, pal.r); }
+  if (pal.pat && o.kind !== 'mono' && h > 2) {                     // colorblind mode: a pattern per district
+    const pt = pal.pat, on = (x, k) => pt === 1 ? x % 3 === 0 : pt === 2 ? k % 3 === 0 : pt === 3 ? x % 3 === 0 && k % 3 === 0 : pt === 4 ? (x + k) % 4 === 0 : pt === 5 ? (x - k) % 4 === 0 : pt === 6 ? (x % 4 === 0 || k % 4 === 0) : pt === 7 ? x % 4 < 2 && k % 4 < 2 : pt === 8 ? (x + k) % 6 === 0 || (x - k) % 6 === 0 : false;
+    for (let x = D[0] + 1; x < B[0] - 1; x++) { const b = yL(x, C, D); for (let k = 1; k < h; k++) if (on(x, k)) px(c, x, b - k, 1, 1, pal.sh); }
+  }
   if (o.kind === 'mono') {
     for (let k = 4; k < h - 1; k += 5) for (let x = D[0] + 1; x < B[0] - 1; x++) if ((x + k) % 3) px(c, x, yL(x, C, D) - k, 1, 1, x < C[0] ? pal.s1 : pal.s2);
   } else if (o.kind === 'tower') {
@@ -352,13 +409,17 @@ function mkPlane(dark) {
   px(c, 18, 5, 2, 4, R); px(c, 11, 6, 2, 2, K);
   return s;
 }
-const PLANE = mkPlane(false), PSHADOW = mkPlane(true);
+let PLANE = mkPlane(false), PSHADOW = mkPlane(true);
+/* The plane picked in the hangar (planes.js). */
+window.setCraft = id => { if (!window.craftSprite) return; if (window.resetCraftCache) resetCraftCache(); PLANE = craftSprite(id); PSHADOW = craftSprite(id, true); };
+setCraft(SET.craft);
 const pl = { x: 0, y: 0, vx: 1, vy: 0, fly: false, tx: 0, ty: 0, ax: 0, ay: 0, oa: 0 };
 let trail = [], dust = [];
 const ALT = 34;
+const snapA = a => Math.round(a / (Math.PI / 8)) * (Math.PI / 8);
 function drawSprite(img, x, y, ang, alpha) {
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(Math.round(x), Math.round(y));
-  ctx.rotate(Math.round(ang / (Math.PI / 8)) * (Math.PI / 8)); ctx.drawImage(img, -11, -7); ctx.restore();
+  ctx.rotate(snapA(ang)); ctx.drawImage(img, -Math.floor(img.width / 2), -Math.floor(img.height / 2)); ctx.restore();
 }
 
 /* ---------- cars ---------- */
@@ -388,8 +449,16 @@ function resize() {
   cv.width = VW; cv.height = VH; cv.style.width = VW * S.zoom + 'px'; cv.style.height = VH * S.zoom + 'px';
   ctx.imageSmoothingEnabled = false; $('zoomLbl').textContent = S.zoom + '×';
 }
+const ZOOMS = [1, 1.5, 2, 2.5, 3, 3.5, 4];
 new ResizeObserver(() => { const cx = cam.x + VW / 2, cy = cam.y + VH / 2; resize(); cam.x = cx - VW / 2; cam.y = cy - VH / 2; }).observe(mapEl);
-function setZoom(z) { z = Math.max(1, Math.min(4, z)); if (z === S.zoom) return; const cx = cam.x + VW / 2, cy = cam.y + VH / 2; S.zoom = z; resize(); cam.x = cx - VW / 2; cam.y = cy - VH / 2; }
+/* Zoom to z, keeping the world point under screen point (sx, sy) still: the cursor, or the middle. */
+function setZoom(z, sx, sy) {
+  z = Math.max(1, Math.min(4, z)); if (z === S.zoom) return;
+  if (sx == null) { sx = mapEl.clientWidth / 2; sy = mapEl.clientHeight / 2; }
+  const wx = cam.x + sx / S.zoom, wy = cam.y + sy / S.zoom;
+  S.zoom = z; resize(); cam.x = wx - sx / z; cam.y = wy - sy / z; S.follow = false; clampCam();
+}
+const zoomStep = (dir, sx, sy) => { const i = ZOOMS.indexOf(S.zoom), j = Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 2 : i) + dir)); setZoom(ZOOMS[j], sx, sy); };
 function clampCam() { const m = 40; cam.x = Math.max(-m, Math.min(WW - VW + m, cam.x)); cam.y = Math.max(-m, Math.min(WH - VH + m, cam.y)); }
 function centerCam() { cam.x = WW / 2 - VW / 2; cam.y = (WH + OY / 2) / 2 - VH / 2; clampCam(); }
 
@@ -470,6 +539,7 @@ window.addEventListener('mousemove', e => {
     if (n.members) t2 = n.members.slice(0, 3).map(m => m.n).join(', ') + (n.members.length > 3 ? '…' : '');
     tip.innerHTML = '<div class="t1">' + esc(n.n) + ' · ' + fmt(n.s) + '</div><div class="t2">' + esc(t2) + '</div>' +
       (isProt(n.path) ? '<div class="t2">Protected · ' + OSN + ' needs it</div>' : '') +
+      (isPractice(n.path) ? '<div class="t2 safe">Practice files · safe to blow up</div>' : '') +
       (S.mode === 'cleanup' && l.junk.length ? '<div style="color:#a8681a">Junk inside: ' + fmt(l.junk.reduce((a, j) => a + j.s, 0)) + ' · click to mark</div>' : '') +
       '<div class="t2">' + (n.c && n.c.length && !n.pseudo ? 'Double-click to go inside' : 'Click for details') + '</div>';
     tip.hidden = false;
@@ -492,11 +562,77 @@ cv.addEventListener('dblclick', e => {
   const n = l.node.c && l.node.c.length && !l.node.pseudo ? l.node : (!l.d.node.pseudo ? l.d.node : null);
   if (n) setCur(n);
 });
-mapEl.addEventListener('wheel', e => { e.preventDefault(); setZoom(S.zoom + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+/* Touchpads: pinch (sent as ctrl + wheel) zooms toward the fingers, two-finger scroll pans.
+   A mouse wheel (whole notches of 120) zooms one step toward the cursor. */
+let pinch = 0, pinchT = 0;
+mapEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  if (e.ctrlKey) {
+    if (e.timeStamp - pinchT > 300) pinch = 0; pinchT = e.timeStamp;
+    pinch -= e.deltaY * k;
+    if (Math.abs(pinch) >= 28) { zoomStep(pinch > 0 ? 1 : -1, sx, sy); pinch = 0; }
+    return;
+  }
+  const wd = e.wheelDeltaY, notch = wd ? wd % 120 === 0 && e.deltaX === 0 : e.deltaMode !== 0;
+  if (notch) return zoomStep(e.deltaY < 0 ? 1 : -1, sx, sy);
+  S.follow = false; cam.x += e.deltaX * k / S.zoom; cam.y += e.deltaY * k / S.zoom; clampCam();
+}, { passive: false });
+// Safari on a Mac sends pinch as gesture events instead.
+let gScale = 1;
+mapEl.addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1; });
+mapEl.addEventListener('gesturechange', e => { e.preventDefault(); const r = mapEl.getBoundingClientRect(); if (e.scale / gScale > 1.25 || e.scale / gScale < .8) { zoomStep(e.scale > gScale ? 1 : -1, e.clientX - r.left, e.clientY - r.top); gScale = e.scale; } });
 cv.addEventListener('mouseleave', () => { S.hover = null; $('tip').hidden = true; });
 mapEl.addEventListener('mouseleave', () => { S.mouse = null; });
 mm.addEventListener('click', e => { const r = mm.getBoundingClientRect(); S.follow = false; cam.x = (e.clientX - r.left) / r.width * WW - VW / 2; cam.y = (e.clientY - r.top) / r.height * WH - VH / 2; clampCam(); });
-$('zoomIn').onclick = () => setZoom(S.zoom + 1); $('zoomOut').onclick = () => setZoom(S.zoom - 1);
+$('zoomIn').onclick = () => zoomStep(1); $('zoomOut').onclick = () => zoomStep(-1);
+/* ---------- keyboard ---------- */
+cv.tabIndex = 0; cv.setAttribute('aria-label', 'City map. Arrow keys pick a building, Enter goes inside, Delete demolishes junk.');
+// Arrow keys: jump to the nearest building on screen in that direction.
+function stepSel(dx, dy) {
+  if (!city) return;
+  const lots = []; city.dists.forEach(d => d.lots.forEach(l => lots.push(l)));
+  if (!lots.length) return;
+  const cur = S.sel ? findIn(S.sel) : null, from = cur && cur.lots === undefined ? cur : null;
+  if (!from) { const big = city.dists.slice().sort((a, b) => b.node.s - a.node.s)[0]; return select((big.lots[0] || big).node); }
+  const c = l => P((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2), [fx, fy] = c(from);
+  let best = null, bs = 1e9;
+  lots.forEach(l => {
+    if (l === from) return;
+    const [x, y] = c(l), vx = x - fx, vy = y - fy, d = Math.hypot(vx, vy); if (!d) return;
+    const cos = (vx * dx + vy * dy) / d; if (cos < .35) return;
+    const sc = d * (2.2 - cos); if (sc < bs) { bs = sc; best = l; }
+  });
+  if (best) { select(best.node); if (window.SFX) SFX.select && SFX.select(); }
+}
+function keyDemolish() {
+  const t = S.sel ? findIn(S.sel) : null, js = t && Array.isArray(t.junk) ? t.junk : [];
+  if (js.length) { js.forEach(j => j.sel = true); if (S.mode !== 'cleanup') setMode('cleanup'); else renderPane(); return demolish(); }
+  if (JUNK.some(j => j.sel && !j.removed)) return demolish();
+  toast('Nothing to demolish here. Only junk and practice files can be blown up: see CLEANUP.');
+}
+document.addEventListener('keydown', e => {
+  const t = e.target, typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal,.cust,.tour')) return;
+  if (t.classList && t.classList.contains('row') && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault(); const ck = t.querySelector('[data-jck],[data-gck]');
+    (e.key === ' ' && ck ? ck : t).click(); return;
+  }
+  if (t.classList && t.classList.contains('row') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {  // walk the list
+    e.preventDefault(); const rows = [...t.closest('.listbox, .pane, body').querySelectorAll('.row')], k = rows.indexOf(t) + (e.key === 'ArrowDown' ? 1 : -1);
+    if (rows[k]) rows[k].focus(); return;
+  }
+  const own = t.closest && t.closest('[role=separator],.rsz,.seg,.hangar,.pmenu,select');
+  const onMap = t === document.body || t === cv || t === mapEl;
+  const dir = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (dir && !own && (onMap || t.classList.contains('row') === false && t.tagName !== 'BUTTON')) { e.preventDefault(); stepSel(...dir); return; }
+  if (e.key === 'Enter' && onMap && S.sel) { e.preventDefault(); const n = S.sel; if (!n.pseudo && !n.f && n.c && n.c.length) setCur(n); else toast(n.n + ' has nothing more inside to show.'); return; }
+  if (e.key === 'Delete') { e.preventDefault(); keyDemolish(); return; }
+  if (e.key === '?') { e.preventDefault(); if (window.showKeys) showKeys(); return; }
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomStep(1); return; }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomStep(-1); return; }
+});
 document.addEventListener('keydown', e => {
   const typing = e.target.tagName === 'INPUT';
   if (e.key === '/' && !typing) { e.preventDefault(); setMode('search'); }
@@ -537,7 +673,7 @@ function setMode(m) {
 }
 document.querySelectorAll('.mb').forEach(b => b.onclick = () => setMode(b.dataset.m));
 function row(o) {
-  return '<div class="row' + (o.sel ? ' sel' : '') + (o.cls ? ' ' + o.cls : '') + '"' + (o.attr || '') + '>' + (o.lead || '<span></span>') +
+  return '<div class="row' + (o.sel ? ' sel' : '') + (o.cls ? ' ' + o.cls : '') + '" tabindex="0"' + (o.attr || '') + '>' + (o.lead || '<span></span>') +
     '<span class="nmw" title="' + esc(o.title || o.name) + '"><span class="nm">' + o.nameHtml + '</span>' + (o.tag ? '<span class="tag">' + o.tag + '</span>' : '') + '</span><span class="sz">' + (o.size || '') + '</span><span class="go">' + (o.go || '') + '</span>' +
     (o.sub ? '<span class="sub">' + esc(o.sub) + '</span>' : '') + (o.share != null ? '<span class="share"><i style="width:' + o.share + '%;background:' + o.col + '"></i></span>' : '') + '</div>';
 }
@@ -552,7 +688,7 @@ function renderPane() {
     pane.innerHTML = '<div class="note">' + esc(S.cur.path === ROOT.path ? rootLabel() : S.cur.path) + ' · ' + fmt(S.cur.s) + ' in ' + ds.length + ' districts</div>' +
       ds.map((d, i) => {
         const n = d.node, enter = !n.pseudo && n.c.length;
-        return row({ attr: ' data-i="' + city.dists.indexOf(d) + '"', sel: S.sel === n, lead: '<span class="sw" style="background:' + TXB(n.f ? monoPal(d.pal).r : d.pal.r) + '"></span>', name: n.n, nameHtml: esc(n.n), tag: isProt(n.path) ? 'LOCKED' : '', size: fmt(n.s), go: enter ? '›' : '', share: Math.round(n.s / mx * 100), col: TXB(d.pal.r) });
+        return row({ attr: ' data-i="' + city.dists.indexOf(d) + '"', sel: S.sel === n, lead: '<span class="sw' + (d.pal.pat ? ' pt' + d.pal.pat : '') + '" style="background-color:' + TXB(n.f ? monoPal(d.pal).r : d.pal.r) + '"></span>', name: n.n, nameHtml: esc(n.n), tag: isProt(n.path) ? 'LOCKED' : '', size: fmt(n.s), go: enter ? '›' : '', share: Math.round(n.s / mx * 100), col: TXB(d.pal.r) });
       }).join('');
     pane.querySelectorAll('.row').forEach(r => {
       const d = city.dists[+r.dataset.i];
@@ -573,7 +709,7 @@ function renderPane() {
       const its = live.filter(j => j.cat === cat); if (!its.length) return;
       const s = its.reduce((a, j) => a + j.s, 0), nsel = its.filter(j => j.sel).length;
       html += row({ cls: 'group', attr: ' data-g="' + cat + '"', lead: '<span class="ck ' + (nsel === its.length ? 'on' : nsel ? 'some' : '') + '" data-gck="1"></span>', name: cat, nameHtml: esc(cat), size: fmt(s), go: S.open[cat] ? '▾' : '▸', sub: its.length + (its.length === 1 ? ' item' : ' items') + (nsel ? ' · ' + nsel + ' marked' : '') });
-      if (S.open[cat]) its.forEach(j => { html += row({ cls: 'item', attr: ' data-j="' + j.id + '"', lead: '<span class="ck ' + (j.sel ? 'on' : '') + '" data-jck="1"></span>', name: j.name, nameHtml: esc(j.name), tag: checkFirst(j) ? 'CHECK FIRST' : '', size: fmt(j.s), sub: j.dir, title: j.p }); });
+      if (S.open[cat]) its.forEach(j => { html += row({ cls: 'item', attr: ' data-j="' + j.id + '"', lead: '<span class="ck ' + (j.sel ? 'on' : '') + '" data-jck="1"></span>', name: j.name, nameHtml: esc(j.name), tag: j.cat === 'Practice files' ? 'PRACTICE' : checkFirst(j) ? 'CHECK FIRST' : '', size: fmt(j.s), sub: j.dir, title: j.p }); });
     });
     if (!live.length) html += '<div class="empty">No junk left. Nice and tidy.</div>';
     pane.innerHTML = html;
@@ -604,6 +740,7 @@ function renderPane() {
       const j = JUNK[+r.dataset.j];
       if (NATIVE) {
         try {
+          markOwn([j.p]);
           const n = await APP.restore([{ p: j.p, since: j.at || 0 }]);
           if (!n) { toast('Couldn’t find ' + j.name + ' in the ' + BINN + '. It may have been emptied.'); return; }
         } catch (e) { toast('Couldn’t restore ' + j.name + ': ' + e); return; }
@@ -645,7 +782,7 @@ function renderInfo() {
     (n.m ? '<div class="kv"><span>Changed</span><span>' + esc(n.m) + '</span></div>' : '') +
     (n.members ? '<div class="path">Includes ' + esc(n.members.slice(0, 6).map(m => m.n).join(', ')) + (n.members.length > 6 ? ' and ' + (n.members.length - 6) + ' more' : '') + '</div>' : '') +
     (!n.pseudo ? '<div class="path">' + esc(n.path) + '</div>' : '') +
-    (isProt(n.path) ? '<div class="lockd">Protected. ' + OSN + ' needs this, so Disk City won\'t touch it.</div>' : junkS ? '<div class="warn">' + fmt(junkS) + ' of junk inside. See Cleanup.</div>' : '') +
+    (isProt(n.path) ? '<div class="lockd">Protected. ' + OSN + ' needs this, so Disk City won\'t touch it.</div>' : isPractice(n.path) ? '<div class="safe">Practice files made by Disk City. Safe to blow up.</div>' : junkS ? '<div class="warn">' + fmt(junkS) + ' of junk inside. See Cleanup.</div>' : '') +
     '<div class="btns">' + (enter ? '<button class="pbtn" id="goIn">GO INSIDE</button>' : '') + (!n.pseudo ? '<button class="pbtn" id="cp">COPY PATH</button>' : '') + (NATIVE && !n.pseudo ? '<button class="pbtn" id="rv">SHOW IN ' + FM.toUpperCase() + '</button>' : '') + '</div>';
   drawPortrait($('ptc'), t);
   if (enter) $('goIn').onclick = () => setCur(n);
@@ -669,9 +806,37 @@ function drawPortrait(cnv, t) {
 function renderMoney() {
   const used = DRIVE.total - DRIVE.free;
   const res = (ic, label, val) => '<span class="res" title="' + label + '"><i class="ic ic-' + ic + '"></i><small>' + label + '</small><b>' + val + '</b></span>';
-  $('money').innerHTML = res('free', 'FREE', fmt(DRIVE.free)) + res('used', 'USED', fmt(used)) + res('bin', BINN.toUpperCase(), fmt(binNode.s)) + res('files', 'FILES', DATA.files.toLocaleString()) + '<span class="m-note">Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' : ' · browser preview') + '</span>';
-  if (NATIVE) $('rescan').onclick = () => APP.rescan();
+  $('money').innerHTML = res('free', 'FREE', fmt(DRIVE.free)) + res('used', 'USED', fmt(used)) + res('bin', BINN.toUpperCase(), fmt(binNode.s)) + res('files', 'FILES', DATA.files.toLocaleString()) +
+    '<span class="m-note">' + (window.LIVE ? '<span class="live" title="The city follows changes on the drive as they happen">● LIVE</span> ' : '') + 'Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (window.TURBO ? ' (turbo)' : '') +
+    (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' + (APP.windows ? '<button class="pbtn" id="turbo" title="Reads the drive’s file table directly. Much faster; Windows asks for admin permission first.">TURBO</button>' : '') : ' · browser preview') + '</span>';
+  if (NATIVE) { $('rescan').onclick = () => APP.rescan(); if ($('turbo')) $('turbo').onclick = () => APP.turbo(); }
 }
+
+/* ---------- live updates ---------- */
+// What Disk City itself just moved: the watcher sees that too, and it is already counted.
+let ownUntil = 0; const ownPaths = [];
+const markOwn = window.markOwn = ps => { ownUntil = Date.now() + 45000; ps.forEach(p => ownPaths.push(p.toLowerCase())); };
+let liveT = null, liveBig = 0;
+window.applyDiskChanges = ev => {
+  const now = Date.now(); if (now > ownUntil) ownPaths.length = 0;
+  let mine = 0;
+  (ev.changes || []).forEach(c => {
+    const lp = c.p.toLowerCase();
+    if (now < ownUntil && (ownPaths.some(o => inside(lp, o) || inside(o, lp)) || inside(lp, binNode.path.toLowerCase()))) return;
+    const ch = chain(c.p); ch.forEach(n => { n.s = Math.max(0, n.s + c.d); });
+    if (ch.includes(S.cur)) { mine += Math.abs(c.d); if (Math.abs(c.d) >= 100) liveBig = c; }
+  });
+  if (ev.drives) { DATA.drives = ev.drives; const d = ev.drives.find(x => x.n.toUpperCase() === DATA.root.toUpperCase()); if (d) Object.assign(DRIVE, d); }
+  renderMoney();
+  if (mine > Math.max(5, S.cur.s * .002)) {
+    clearTimeout(liveT);
+    liveT = setTimeout(function redraw() {
+      if (busy || sinkJob || (window.LIFE && LIFE.bomb)) { liveT = setTimeout(redraw, 1500); return; }
+      const sel = S.sel; buildCity(); renderWorld(); S.sel = sel; renderPane(); renderInfo();
+      if (liveBig) { toast(baseName(liveBig.p) + (liveBig.d > 0 ? ' grew by ' : ' shrank by ') + fmt(Math.abs(liveBig.d))); liveBig = 0; }
+    }, 1200);
+  }
+};
 
 /* ---------- confirm dialog ---------- */
 function ask(title, body, okLabel) {
@@ -703,6 +868,7 @@ async function demolish() {
   if (NATIVE) {
     busy = true; toast('Moving ' + sel.length + (sel.length === 1 ? ' item…' : ' items…'));
     let res;
+    markOwn(sel.map(j => j.p));
     try { res = await APP.trash(sel.map(j => ({ p: j.p, contents: j.cat === 'Temp files' || j.cat === 'Caches' }))); }
     catch (e) { busy = false; toast('Nothing was moved: ' + e); return; }
     const bad = [], partial = [];
@@ -816,8 +982,12 @@ function draw() {
   drawSprite(PSHADOW, pl.x, pl.y, ang, .22);
   trail.forEach(t => { const a = t.l > .66 ? .85 : t.l > .33 ? .55 : .25, s = t.l > .5 ? 2 : 3; ctx.globalAlpha = a; px(ctx, Math.round(t.x - s / 2), Math.round(t.y - s / 2), s, s, t.col || '#ffffff'); }); ctx.globalAlpha = 1;
   drawSprite(PLANE, pl.x, pl.y - ALT, ang, 1);
-  const pr = (S.time >> 1) % 2; const [hx, hy] = [pl.x + Math.cos(ang) * 10, pl.y - ALT + Math.sin(ang) * 10];
-  px(ctx, Math.round(hx - Math.sin(ang) * (pr ? 4 : 1)), Math.round(hy + Math.cos(ang) * (pr ? 4 : 1)), 1, 1, '#22211c');
+  // spinning propellers, at each engine of the chosen plane
+  const pr = (S.time >> 1) % 2, sa = snapA(ang), ca = Math.cos(sa), sn = Math.sin(sa), cr = PLANE.craft;
+  if (cr) cr.props.forEach(([qx, qy]) => {
+    const ox = qx - Math.floor(cr.w / 2) + .5, oy = qy - Math.floor(cr.h / 2) + .5, hx = pl.x + ox * ca - oy * sn, hy = pl.y - ALT + ox * sn + oy * ca;
+    for (let k = -(pr ? 3 : 1); k <= (pr ? 3 : 1); k++) px(ctx, Math.round(hx - sn * k), Math.round(hy + ca * k), 1, 1, '#22211c');
+  });
   if (window.lifeTop) lifeTop(ctx);
   if (window.isleTop) isleTop(ctx);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -839,7 +1009,7 @@ function placeOverlays() {
     let el = labelEls[n]; if (!el) { el = document.createElement('div'); el.className = 'lbl'; box.appendChild(el); labelEls[n] = el; }
     const html = '<b>' + esc(nm) + '</b><s>' + fmt(d.node.s) + '</s>';
     if (el._h !== html) { el.innerHTML = html; el._h = html; }
-    el.className = 'lbl' + (isProt(d.node.path) ? ' lock' : '');
+    el.className = 'lbl' + (isProt(d.node.path) ? ' lock' : isPractice(d.node.path) ? ' safe' : '');
     el.style.left = Math.round(sx) + 'px'; el.style.top = Math.round(sy) + 'px'; el.style.display = '';
     n++;
   });
@@ -883,3 +1053,5 @@ renderCrumbs(); renderDrives(); renderPane(); renderInfo(); renderMoney();
 toast('Click a district to see it · double-click to go inside · drag to look around');
 requestAnimationFrame(loop);
 window.__cityReady = true;
+// Practice files already on disk from an earlier run: list them in Cleanup again.
+if (NATIVE && APP.practiceInfo) APP.practiceInfo().then(i => { if (i && i.items.length && addPractice(i, true)) { buildCity(); renderWorld(); renderPane(); } }).catch(() => { });

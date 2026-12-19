@@ -1,7 +1,7 @@
 {
   "name": "disk-city",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "See where your disk space went, as a pixel city",
   "license": "MIT",
   "scripts": {

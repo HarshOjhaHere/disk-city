@@ -3,8 +3,12 @@
 
 mod update;
 mod apps;
+mod practice;
 mod safety;
 mod scan;
+mod watch;
+#[cfg(windows)]
+mod mft;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -25,6 +29,17 @@ async fn list_apps() -> Vec<apps::App> {
 #[tauri::command]
 fn uninstall_app(id: String) -> Result<String, String> {
     apps::uninstall(&id)
+}
+
+/// Makes the folder of harmless practice files (about 50 MB) and says what is in it.
+#[tauri::command]
+async fn make_practice() -> Result<practice::Practice, String> {
+    tauri::async_runtime::spawn_blocking(practice::make).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn practice_info() -> Option<practice::Practice> {
+    practice::info()
 }
 
 #[tauri::command]
@@ -58,13 +73,112 @@ fn load_cache(app: AppHandle, drive: String) -> Option<String> {
 async fn scan_drive(app: AppHandle, drive: String) -> Result<String, String> {
     let root = scan::drive_root(&drive)?;
     let a = app.clone();
-    let json = tauri::async_runtime::spawn_blocking(move || scan::scan(&root, &a))
+    let (json, idx) = tauri::async_runtime::spawn_blocking(move || scan::scan(&root, &a))
         .await
         .map_err(|e| e.to_string())??;
     if let Ok(p) = cache_file(&app, &drive) {
-        let _ = std::fs::write(p, &json);
+        let _ = std::fs::write(&p, &json);
+        let _ = std::fs::write(p.with_extension("idx"), scan::idx_bytes(&idx));
     }
     Ok(json)
+}
+
+/// Keeps the city up to date with the drive. False when there is no saved index to start from yet.
+#[tauri::command]
+fn watch_drive(app: AppHandle, drive: String) -> Result<bool, String> {
+    let root = scan::drive_root(&drive)?;
+    let idx = match std::fs::read(cache_file(&app, &drive)?.with_extension("idx")) {
+        Ok(b) => scan::idx_from(&b),
+        Err(_) => return Ok(false),
+    };
+    if idx.is_empty() {
+        return Ok(false);
+    }
+    watch::start(app, root, idx)?;
+    Ok(true)
+}
+
+/// Windows: runs this app again with admin rights, just to read the drive's file table. "declined" when
+/// the person says no to the Windows prompt.
+#[cfg(windows)]
+fn run_elevated(exe: &std::path::Path, args: &str) -> Result<u32, String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+    let (verb, file, params) = (w("runas"), w(&exe.to_string_lossy()), w(args));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = params.as_ptr();
+    info.nShow = 0;
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let e = unsafe { GetLastError() };
+        return Err(if e == 1223 { "declined".into() } else { format!("Couldn't start the turbo scan (error {}).", e) });
+    }
+    if info.hProcess.is_null() {
+        return Err("Couldn't start the turbo scan.".into());
+    }
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(info.hProcess, INFINITE);
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+    }
+    Ok(code)
+}
+
+/// Turbo scan: reads the NTFS file table (needs admin; Windows asks first). Same result as scan_drive.
+#[cfg(windows)]
+#[tauri::command]
+async fn scan_drive_turbo(app: AppHandle, drive: String) -> Result<String, String> {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::sync::Arc;
+    use tauri::Emitter;
+    let root = scan::drive_root(&drive)?;
+    let d = root.to_string_lossy().trim_end_matches('\\').to_string();
+    let cache = cache_file(&app, &drive)?;
+    let (tj, ti) = (cache.with_extension("turbo.json"), cache.with_extension("turbo.idx"));
+    let prog = std::path::PathBuf::from(format!("{}.progress", tj.to_string_lossy()));
+    let errf = std::path::PathBuf::from(format!("{}.err", tj.to_string_lossy()));
+    for f in [&tj, &ti, &prog, &errf] {
+        let _ = std::fs::remove_file(f);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let args = format!("--mft {} \"{}\" \"{}\"", d, tj.to_string_lossy(), ti.to_string_lossy());
+    let done = Arc::new(AtomicBool::new(false));
+    let (d2, a2, p2) = (done.clone(), app.clone(), prog.clone());
+    std::thread::spawn(move || {
+        while !d2.load(Relaxed) {
+            if let Ok(s) = std::fs::read_to_string(&p2) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) {
+                    let _ = a2.emit("scan-progress", v);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    });
+    let code = tauri::async_runtime::spawn_blocking(move || run_elevated(&exe, &args)).await.map_err(|e| e.to_string());
+    done.store(true, Relaxed);
+    let code = code??;
+    let _ = std::fs::remove_file(&prog);
+    if code != 0 {
+        let msg = std::fs::read_to_string(&errf).unwrap_or_else(|_| "The turbo scan stopped.".into());
+        let _ = std::fs::remove_file(&errf);
+        return Err(msg);
+    }
+    let json = std::fs::read_to_string(&tj).map_err(|e| e.to_string())?;
+    let _ = std::fs::rename(&tj, &cache);
+    let _ = std::fs::rename(&ti, cache.with_extension("idx"));
+    Ok(json)
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+async fn scan_drive_turbo(_app: AppHandle, _drive: String) -> Result<String, String> {
+    Err("Turbo scan is only on Windows.".into())
 }
 
 #[derive(Deserialize)]
@@ -208,6 +322,14 @@ fn reveal(path: String) -> Result<(), String> {
 }
 
 fn main() {
+    // The elevated copy started by scan_drive_turbo: read the file table, write the result, exit.
+    #[cfg(windows)]
+    {
+        let a: Vec<String> = std::env::args().collect();
+        if a.len() == 5 && a[1] == "--mft" {
+            std::process::exit(mft::cli(&a[2], &a[3], &a[4]));
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
@@ -221,7 +343,11 @@ fn main() {
             uninstall_app,
             update::check_update,
             update::install_update,
-            update::app_version
+            update::app_version,
+            make_practice,
+            practice_info,
+            watch_drive,
+            scan_drive_turbo
         ])
         .run(tauri::generate_context!())
         .expect("Disk City failed to start");

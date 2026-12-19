@@ -3,9 +3,11 @@
    Saved on this computer only (localStorage). Loaded before life.js and city.js. */
 (function () {
   const KEY = 'dc.settings';
-  const DEF = { theme: 'classic', accent: '', water: '', text: 'm', font: 'pixel', islands: false, blast: true, sound: true, motion: 'auto', plane: 'circle' };
+  const DEF = { v: 2, theme: 'classic', accent: '', water: '', text: 'm', font: 'clear', palette: 'normal', craft: 'biplane', islands: false, blast: true, sound: true, motion: 'auto', plane: 'circle' };
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { /* start fresh */ }
+  // Before v2 every copy saved font 'pixel' (the old default). The readable font is the new default.
+  if (!saved.v) { if (saved.font === 'pixel') delete saved.font; saved.v = 2; }
   const cfg = Object.assign({}, DEF, saved);
   if (!('blast' in saved) && localStorage.getItem('blast') === '0') cfg.blast = false;
   window.SET = cfg;
@@ -74,13 +76,18 @@
     if (cfg.accent) root.setProperty('--green', cfg.accent);
     const [a, b, c] = SIZES[cfg.text] || SIZES.m;
     root.setProperty('--t', a + 'px'); root.setProperty('--ts', b + 'px'); root.setProperty('--tl', c + 'px');
-    const clear = cfg.font === 'clear';
-    root.setProperty('--font', clear ? "'Segoe UI', system-ui, sans-serif" : "'DotGothic16', monospace");
-    root.setProperty('--font-s', clear ? "'Segoe UI', system-ui, sans-serif" : "'Pixelify Sans', monospace");
+    // Readable: clean system text, pixel headings. Pixel: the full 90s look. Plain: no pixel fonts at all.
+    const SYS = "'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,system-ui,sans-serif";
+    const f = cfg.font === 'pixel' || cfg.font === 'plain' ? cfg.font : 'clear';
+    root.setProperty('--font', f === 'pixel' ? "'DotGothic16', monospace" : SYS);
+    root.setProperty('--font-s', f === 'plain' ? SYS : "'Pixelify Sans', monospace");
+    document.documentElement.dataset.font = f;
+    document.documentElement.dataset.palette = cfg.palette === 'cb' ? 'cb' : 'normal';
     root.setProperty('--bev-hi', mixc(t.ui.paper2, '#ffffff', .5)); root.setProperty('--bev-lo', mixc(t.ui.paper, '#000000', .3));
     const acc = cfg.accent || t.ui.green; root.setProperty('--hd-hi', mixc(acc, '#ffffff', .3)); root.setProperty('--hd-lo', mixc(acc, '#000000', .35));
     root.setProperty('--water', window.TX('#3b78c2')); root.setProperty('--water2', window.TX('#2c5f9c'));
     document.documentElement.dataset.theme = cfg.theme;
+    if (window.setCraft && window.__cityReady) setCraft(cfg.craft);
     if (typeof renderWorld === 'function' && window.__cityReady) { renderWorld(); renderPane(); renderInfo(); }
   }
   window.applySettings = apply;
@@ -90,24 +97,29 @@
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const seg = (key, opts) => '<div class="seg" role="radiogroup">' + opts.map(([v, label]) => '<button role="radio" aria-checked="' + (cfg[key] === v) + '" class="' + (cfg[key] === v ? 'on' : '') + '" data-k="' + key + '" data-v="' + v + '">' + label + '</button>').join('') + '</div>';
   const tog = (key, label, sub) => '<label class="tg"><input type="checkbox" data-t="' + key + '"' + (cfg[key] ? ' checked' : '') + '><span><b>' + label + '</b><small>' + sub + '</small></span></label>';
+  const field = (label, body) => '<div class="field"><div class="flabel">' + label + '</div>' + body + '</div>';
   function panelHtml() {
     return '<div class="cust-card" role="dialog" aria-modal="true" aria-labelledby="custT">' +
       '<div class="hd" id="custT">CUSTOMIZE<button class="pbtn" data-close="1" aria-label="Close">✕</button></div><div class="cust-in">' +
       '<section><h3>Theme</h3><div class="themes">' + Object.entries(THEMES).map(([k, t]) =>
         '<button class="th' + (cfg.theme === k ? ' on' : '') + '" data-theme="' + k + '" aria-pressed="' + (cfg.theme === k) + '"><span class="chips">' + SWATCH[k].map(c => '<i style="background:' + c + '"></i>').join('') + '</span><b>' + esc(t.name) + '</b><small>' + esc(t.hint) + '</small></button>').join('') + '</div></section>' +
-      '<section><h3>Colors</h3><div class="colors">' +
-      '<label class="cl"><input type="color" data-c="accent" value="' + (cfg.accent || THEMES[cfg.theme].ui.green) + '"><span>Header and accent color</span></label>' +
-      '<label class="cl"><input type="color" data-c="water" value="' + (cfg.water || '#3b78c2') + '"><span>Water color</span></label>' +
-      '<button class="pbtn" data-reset="1">Reset colors to theme</button></div></section>' +
-      '<section><h3>Text</h3><div class="row2"><span>Size</span>' + seg('text', [['m', 'Normal'], ['l', 'Large'], ['xl', 'Extra large']]) + '</div>' +
-      '<div class="row2"><span>Font</span>' + seg('font', [['pixel', 'Pixel'], ['clear', 'Clear']]) + '</div></section>' +
-      '<section><h3>Map</h3>' +
-      '<div class="row2"><span>Plane</span>' + seg('plane', [['circle', 'Circle'], ['cursor', 'Follow cursor'], ['eight', 'Figure 8'], ['tour', 'Tour'], ['wander', 'Wander'], ['stunts', 'Air show']]) + '</div>' +
+      '<section><h3>Colors</h3>' +
+      field('Building colors', seg('palette', [['normal', 'Standard'], ['cb', 'Colorblind-safe']]) + '<p class="fhint">Colorblind-safe uses colors most people can tell apart and adds patterns to buildings.</p>') +
+      '<div class="colors"><label class="cl"><input type="color" data-c="accent" value="' + (cfg.accent || THEMES[cfg.theme].ui.green) + '"><span>Header and accent</span></label>' +
+      '<label class="cl"><input type="color" data-c="water" value="' + (cfg.water || '#3b78c2') + '"><span>Water</span></label></div>' +
+      '<button class="pbtn" data-reset="1">Reset colors to theme</button></section>' +
+      '<section><h3>Text</h3>' + field('Size', seg('text', [['m', 'Normal'], ['l', 'Large'], ['xl', 'Extra large']])) +
+      field('Font', seg('font', [['clear', 'Readable'], ['pixel', 'Pixel'], ['plain', 'Plain']])) + '</section>' +
+      '<section><h3>Plane</h3>' + (window.hangarHtml ? hangarHtml(cfg.craft) : '') +
+      field('Flight path', seg('plane', [['circle', 'Circle'], ['cursor', 'Follow cursor'], ['eight', 'Figure 8'], ['tour', 'Tour'], ['wander', 'Wander'], ['stunts', 'Air show']])) + '</section>' +
+      '<section><h3>Map</h3><div class="tgs">' +
       tog('islands', 'Split into islands', 'Each folder becomes its own island with water between, easier to tell apart.') +
       tog('blast', 'Nuclear demolish', 'The plane bombs what you remove. Off: buildings just sink.') +
       tog('sound', 'Sound effects', 'Quiet clicks and booms on selecting, tabs, the bomb and the islands.') +
       tog('reduce', 'Reduce motion', 'Calmer map: no bombs, fireworks, whale or wave. Reloads the city.') +
-      '</section><section><h3>Layout</h3><p class="cust-note">Drag a panel edge to resize it. « and » fold panels to icons, ▾ folds a section. Keys: [ ] \\ and M for map only.</p><button class="pbtn" data-relayout="1">Reset panel layout</button></section><p class="cust-note">Saved on this computer only.</p></div></div>';
+      '</div></section>' +
+      '<section><h3>Help</h3><div class="btnrow"><button class="pbtn" data-tour="1">Replay the tour</button><button class="pbtn" data-keys="1">Keyboard shortcuts</button></div></section>' +
+      '<section><h3>Layout</h3><p class="cust-note">Drag a panel edge to resize it. « and » fold panels to icons, ▾ folds a section.</p><button class="pbtn" data-relayout="1">Reset panel layout</button></section><p class="cust-note">Saved on this computer only.</p></div></div>';
   }
   function openPanel() {
     let m = document.getElementById('cust'); if (m) m.remove();
@@ -118,8 +130,11 @@
     m.addEventListener('click', e => {
       if (e.target === m || e.target.closest('[data-close]')) return m.remove();
       const th = e.target.closest('.th[data-theme]'); if (th) { cfg.theme = th.dataset.theme; save(); apply(); return reopen(); }
-      const sg = e.target.closest('[data-k]'); if (sg) { cfg[sg.dataset.k] = sg.dataset.v; save(); if (sg.dataset.k === 'plane' && window.setPlaneMode) setPlaneMode(sg.dataset.v); apply(); return reopen(); }
+      const sg = e.target.closest('[data-k]'); if (sg) { cfg[sg.dataset.k] = sg.dataset.v; save(); if (sg.dataset.k === 'plane' && window.setPlaneMode) setPlaneMode(sg.dataset.v); if (sg.dataset.k === 'palette' && window.setPalette) setPalette(); apply(); return reopen(); }
       if (e.target.closest('[data-relayout]') && window.uiReset) { uiReset(); return reopen(); }
+      const cr = e.target.closest('[data-craft]'); if (cr) { cfg.craft = cr.dataset.craft; save(); if (window.setCraft) setCraft(cfg.craft); return reopen(); }
+      if (e.target.closest('[data-tour]') && window.startTour) { m.remove(); return startTour(); }
+      if (e.target.closest('[data-keys]') && window.showKeys) { m.remove(); return showKeys(); }
       if (e.target.closest('[data-reset]')) { cfg.accent = ''; cfg.water = ''; save(); apply(); return reopen(); }
     });
     m.addEventListener('input', e => { const c = e.target.dataset.c; if (c) { cfg[c] = e.target.value; save(); apply(); } });
@@ -133,6 +148,7 @@
     m.querySelector('.th.on, .th').focus();
   }
   window.openCustomize = openPanel;
+  window.saveSettings = save;
   document.addEventListener('DOMContentLoaded', () => { const b = document.getElementById('custBtn'); if (b) b.onclick = openPanel; });
   const b = document.getElementById('custBtn'); if (b) b.onclick = openPanel;
 })();

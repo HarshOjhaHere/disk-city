@@ -186,10 +186,12 @@
     const palms = (n, rr, k) => { for (let i = 0; i < n; i++) { const a = h2(i, k, 9) % 628 / 100, d = rr * (.35 + (h2(i, k, 10) % 60) / 100), tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d; if (inLand(tx, ty)) palm(c, tx, ty, i); } };
     switch (o.kind) {
       case 'volcano': {
-        const H = 42, w0 = Math.round(r * 7.4);
+        // A cone with a flat, open crater on top, cooled lava ridges, and three lava channels.
+        const H = 44, w0 = Math.round(r * 7.4), cw = 7, cy0 = Y - H - 2;
         trees(6, r * 1.05, 1);
         for (let dx = -w0; dx <= w0; dx++) {
-          const t = 1 - Math.max(Math.abs(dx), 4) / w0, top = Y - Math.round(H * Math.pow(Math.max(t, 0), .8)) - 2, bot = Y + Math.round(Math.sqrt(Math.max(0, 1 - (dx / w0) ** 2)) * w0 * .45);
+          const e = Math.max(Math.abs(dx) - cw, 0) / (w0 - cw), t = 1 - e;
+          const top = Y - Math.round(H * Math.pow(Math.max(t, 0), .85)) - 2, bot = Y + Math.round(Math.sqrt(Math.max(0, 1 - (dx / w0) ** 2)) * w0 * .45);
           for (let yy = top; yy <= bot; yy++) {
             const hi = (yy - top) / Math.max(1, bot - top), rid = (dx + Math.round((yy - top) * .3)) % 7 === 0;
             let col = dx < -2 ? (hi < .3 ? '#4f4038' : '#655246') : (hi < .3 ? '#6e5a4c' : '#80695a');
@@ -197,12 +199,22 @@
             if (hi > .78) col = dx < 0 ? '#5f7a44' : '#73904f';
             if (hi > .9) col = dx < 0 ? '#4f9e3e' : '#6aa957';
             if (h2(dx, yy, 13) % 11 === 0) col = '#3d3129';
+            if (yy - top < 2 && Math.abs(dx) <= cw + 2) col = '#7a6656';        // the crater rim catches the light
             px(c, X + dx, yy, 1, 1, col);
           }
         }
-        const cy0 = Y - H - 2; px(c, X - 6, cy0, 13, 3, '#2a1d18'); px(c, X - 5, cy0 + 1, 11, 1, '#e0403a'); px(c, X - 3, cy0, 7, 1, '#ffb347');
-        [[-1, 0], [1, 1], [.45, 2]].forEach(([s, n]) => { let lx = X + n - 1, ly = cy0 + 3; for (let k = 0; k < 18 + n * 7; k++) { lx += (h2(k, n, 17) % 3 - 1) * .7 + s * .55; ly += 1; px(c, Math.round(lx), ly, 1, 1, k % 4 ? '#e0403a' : '#ffb347'); if (k % 3 === 0) px(c, Math.round(lx) + 1, ly, 1, 1, '#8e2a22'); } });
-        I.spots.crater = [X, cy0]; I.spots.volcano = o;
+        for (let dx = -cw + 1; dx < cw; dx++) { const d = Math.round(Math.sqrt(1 - (dx / cw) ** 2) * 2.6); px(c, X + dx, cy0 + 1, 1, d + 1, '#2a1d18'); }
+        const lava = [];
+        [[-1, 0, 24], [1, 1, 30], [.35, 2, 36]].forEach(([sd, n, len]) => {
+          let lx = X + n * 2 - 2, ly = cy0 + 3; const pts = [];
+          for (let k = 0; k < len; k++) {
+            lx += (h2(k, n, 17) % 3 - 1) * .6 + sd * .6; ly += 1;
+            const xx = Math.round(lx); pts.push([xx, ly]);
+            px(c, xx - 1, ly, 3, 1, '#3a2620'); px(c, xx, ly, 1, 1, k % 3 ? '#8e2a22' : '#b5452f');      // cooled crust around a hot core
+          }
+          lava.push(pts);
+        });
+        I.spots.crater = [X, cy0]; I.spots.craterW = cw; I.spots.lava = lava; I.spots.volcano = o;
         break;
       }
       case 'village': {
@@ -371,16 +383,26 @@
     I.T++;
     const cr = I.spots.crater;
     if (cr) {
-      if (I.T % (I.erupt ? 3 : 9) === 0) I.smoke.push({ x: cr[0] + (R() - .5) * 3, y: cr[1] - 1, vx: .08 + R() * .06, vy: -.22 - R() * .1, l: 1, s: I.erupt ? 3 : 2, col: I.erupt ? '#6a625a' : '#a39d94' });
-      if (--I.eruptT <= 0 && !I.erupt) { I.erupt = 200; I.eruptT = 1800 + R() * 2400; if (window.SFX) SFX.rumble(.35); }
-      if (I.erupt) { I.erupt--; if (I.T % 2 === 0) for (let k = 0; k < 2; k++) I.fx.push({ x: cr[0] + (R() - .5) * 4, y: cr[1], vx: (R() - .5) * 1.6, vy: -1.6 - R() * 1.6, l: 1, col: ['#ffb347', '#e0403a', '#ffe066'][(k + I.T) % 3] }); }
+      // a lazy plume all the time; a dark ash column, lava bombs and glowing flows when it erupts
+      if (I.T % (I.erupt ? 2 : 6) === 0) I.smoke.push({ x: cr[0] + (R() - .5) * 6, y: cr[1] - 1, vx: .05 + R() * .07, vy: I.erupt ? -.45 - R() * .25 : -.2 - R() * .08, l: 1, s: I.erupt ? 3 : 2, grow: 1, col: I.erupt ? (R() < .5 ? '#7a726b' : '#8f8780') : (R() < .5 ? '#b9b3aa' : '#cfcac2') });
+      if (--I.eruptT <= 0 && !I.erupt) { I.erupt = 260; I.eruptT = 1800 + R() * 2400; if (window.SFX) SFX.rumble(.35); }
+      if (I.erupt) {
+        I.erupt--;
+        const hot = Math.min(1, I.erupt / 60);
+        if (I.T % 2 === 0) for (let k = 0; k < 1 + Math.round(hot * 2); k++) I.fx.push({ x: cr[0] + (R() - .5) * 8, y: cr[1], y0: cr[1], vx: (R() - .5) * 2.2, vy: -2 - R() * 2.4 * hot, l: 1, big: R() < .4, col: ['#ffb347', '#e0403a', '#ffe066'][(k + I.T) % 3] });
+      }
+      if (I.spots.lava && I.T % 40 === 0) I.spots.lava.forEach(pts => { const e = pts[pts.length - 1]; I.smoke.push({ x: e[0], y: e[1] - 1, vx: .03, vy: -.14, l: .7, s: 2, col: '#f4f1ea' }); });
     }
-    I.fx.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += .06; p.l -= .012; }); I.fx = I.fx.filter(p => p.l > 0);
+    I.fx.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.vy += .07; p.l -= .01;
+      if (p.y0 != null && p.vy > 0 && p.y > p.y0 + 34) { p.l = 0; if (R() < .5) I.smoke.push({ x: p.x, y: p.y - 2, vx: .02, vy: -.12, l: .6, s: 1, col: '#ddd6cc' }); }   // lands and smokes
+    });
+    I.fx = I.fx.filter(p => p.l > 0);
     for (const ch of I.chimneys) if (I.T % 50 === (ch[0] % 50)) I.smoke.push({ x: ch[0], y: ch[1], vx: .06, vy: -.12, l: 1, s: 1, col: '#ece7da' });
     if (I.spots.fire && I.T % 30 === 0) I.smoke.push({ x: I.spots.fire[0], y: I.spots.fire[1] - 3, vx: .05, vy: -.14, l: 1, s: 1, col: '#ece7da' });
     I.spots.steam.forEach((p, k) => { if ((I.T + k * 13) % 22 === 0) I.smoke.push({ x: p[0] + (R() - .5) * 3, y: p[1], vx: .03, vy: -.16, l: .8, s: 2, col: '#f4f1ea' }); });
     I.spots.fires.forEach(p => { if (I.T % 26 === 0) I.smoke.push({ x: p[0], y: p[1] - 4, vx: .05, vy: -.15, l: .8, s: 1, col: '#d9d3c7' }); });
-    I.smoke.forEach(s => { s.x += s.vx; s.y += s.vy; s.l -= .006; if (s.s > 1 && s.l < .6) s.s = 3; }); I.smoke = I.smoke.filter(s => s.l > 0).slice(-220);
+    I.smoke.forEach(s => { s.x += s.vx; s.y += s.vy; s.l -= .006; if (s.grow) { s.vy *= .995; if (s.l < .75) s.s = Math.max(s.s, 3); if (s.l < .45) s.s = 4; } else if (s.s > 1 && s.l < .6) s.s = 3; }); I.smoke = I.smoke.filter(s => s.l > 0).slice(-320);
     const sh = I.ship; sh.th += .00055; sh.cool--;
     if (sh.cool <= 0) { sh.cool = 700 + R() * 900; sh.fire = 40; }
     if (sh.fire) sh.fire--;
@@ -432,7 +454,21 @@
   function drawSpots(c) {
     const s = I.spots;
     if (s.mill) { const a = I.T * .035, [mx, my] = s.mill; for (let k = 0; k < 4; k++) { const an = a + k * Math.PI / 2; for (let d = 1; d < 11; d++) px(c, Math.round(mx + Math.cos(an) * d), Math.round(my + Math.sin(an) * d * .9), d > 3 ? 2 : 1, 1, d > 3 ? '#f8f2dc' : '#6b4a2b'); } px(c, mx - 1, my - 1, 2, 2, '#4d3820'); }
-    if (s.crater) { const [cx, cy] = s.crater, fl = (I.T >> 2) % 3; px(c, cx - 3 + fl, cy + 1, 3, 1, '#ffe066'); if (I.erupt) { px(c, cx - 5, cy - 1, 11, 2, '#ffb347'); px(c, cx - 2, cy - 2, 5, 1, '#ffe066'); } }
+    if (s.crater) {
+      const [cx, cy] = s.crater, cw = s.craterW || 6, hot = I.erupt ? 1 : 0, pulse = (Math.sin(I.T * .05) + 1) / 2;
+      al(c, .16 + pulse * .1 + hot * .2, () => { for (let k = 0; k < 3; k++) px(c, cx - cw - 4 + k * 2, cy - 5 - k * 3 - hot * 4, (cw + 4 - k * 2) * 2 + 1, 4, '#ffb347'); });   // glow on the plume
+      for (let dx = -cw + 2; dx < cw - 1; dx++) {                       // the lava lake bubbles
+        const k = h2(dx, I.T >> 3, 21) % 7;
+        px(c, cx + dx, cy + 2, 1, 1, k === 0 ? '#ffe066' : k < 3 ? '#ffb347' : '#e0403a');
+      }
+      if (h2(I.T >> 4, 3, 5) % 3 === 0) px(c, cx + (h2(I.T >> 4, 1, 2) % (cw * 2 - 3)) - cw + 2, cy + 1, 1, 1, '#ffe066');
+      if (hot) { px(c, cx - cw + 1, cy, cw * 2 - 1, 2, '#ffb347'); px(c, cx - 3, cy - 1, 7, 1, '#ffe066'); }
+      (s.lava || []).forEach((pts, n) => pts.forEach(([x, y], i) => {          // hot lava creeping down each channel
+        const k = ((i - (I.T >> 2) - n * 5) % 9 + 9) % 9;
+        if (hot && i < pts.length * Math.min(1, (260 - I.erupt) / 120 + .2)) px(c, x, y, 1, 1, k < 3 ? '#ffe066' : '#ffb347');
+        else if (k === 0 && i < pts.length * .85) px(c, x, y, 1, 1, '#ffb347');
+      }));
+    }
     if (s.flag) { const [fx, fy] = s.flag, w = (I.T >> 3) % 3; px(c, fx, fy, 5, 1, '#c2362b'); px(c, fx, fy + 1, 5 - (w === 1 ? 1 : 0), 1, '#e0403a'); px(c, fx, fy + 2, 4 + (w === 2 ? 1 : 0), 1, '#c2362b'); }
     if (s.mast && (I.T >> 4) % 4 === 0) px(c, s.mast[0] - 1, s.mast[1] - 1, 3, 3, '#e0403a');
     if (s.lamp) { const on = (I.T >> 5) % 2; px(c, s.lamp[0] - 1, s.lamp[1] - 1, 2, 2, on ? '#ffe066' : '#8a6a3e'); if (on) al(c, .3, () => { const a = I.T * .02; for (let d = 3; d < 26; d++) px(c, Math.round(s.lamp[0] + Math.cos(a) * d), Math.round(s.lamp[1] + Math.sin(a) * d * .45), 1, 1, '#fff3b0'); }); }
@@ -475,7 +511,7 @@
     if (!RM) drawClouds(c, true);
     drawSpots(c); drawVillageLife(c); drawShip(c); drawBalloon(c, false);
     I.smoke.forEach(s => al(c, qa(s.l) * .85, () => px(c, Math.round(s.x), Math.round(s.y), s.s, s.s, s.col)));
-    I.fx.forEach(p => px(c, Math.round(p.x), Math.round(p.y), p.l > .5 ? 2 : 1, p.l > .5 ? 2 : 1, p.col));
+    I.fx.forEach(p => { const z = p.big ? 2 : p.l > .5 ? 2 : 1; px(c, Math.round(p.x), Math.round(p.y), z, z, p.col); if (p.big) al(c, .5, () => px(c, Math.round(p.x - p.vx * 2), Math.round(p.y - p.vy * 2), 1, 1, '#e0403a')); });
   };
   window.isleTop = c => { if (!I.list.length) return; drawBalloon(c, true); if (!RM) drawClouds(c, false); };
 
@@ -493,7 +529,7 @@
   const baseClick = window.lifePlaneClick;
   window.lifePlaneClick = (wx, wy) => {
     if (onShip(wx, wy)) { I.ship.fire = 40; if (window.SFX) SFX.cannon(); toast('Arr! Yer files be safe with us.'); return true; }
-    if (onVolcano(wx, wy) && !I.erupt && !RM) { I.erupt = 160; if (window.SFX) SFX.rumble(1); toast('You poked the volcano.'); return true; }
+    if (onVolcano(wx, wy) && !I.erupt && !RM) { I.erupt = 260; if (window.SFX) SFX.rumble(1); toast('You poked the volcano. It noticed.'); return true; }
     return baseClick ? baseClick(wx, wy) : false;
   };
 })();

@@ -5,7 +5,7 @@
   const load = src => new Promise((ok, bad) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
   });
-  const start = async () => { await load('life.js'); await load('islands.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); await load('sound.js'); };
+  const start = async () => { await load('life.js'); await load('islands.js'); await load('planes.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); await load('sound.js'); await load('tour.js'); };
   await load('settings.js'); // themes and text size apply before anything draws
   const T = window.__TAURI__;
 
@@ -26,9 +26,13 @@
     checkUpdate: () => invoke('check_update'),
     installUpdate: () => invoke('install_update'),
     version: () => invoke('app_version'),
+    makePractice: () => invoke('make_practice'),
+    practiceInfo: () => invoke('practice_info'),
     onUpdateProgress: fn => T.event.listen('update-progress', e => fn(e.payload)),
     switchDrive: d => { localStorage.setItem('drive', d); location.reload(); },
     rescan: () => { sessionStorage.setItem('rescan', '1'); location.reload(); },
+    turbo: () => { sessionStorage.setItem('rescan', 'turbo'); location.reload(); },
+    windows: navigator.userAgent.includes('Windows'),
   };
 
   const box = document.getElementById('scanbox');
@@ -50,13 +54,22 @@
         box.querySelector('.sb-sub').textContent = p.files.toLocaleString() + ' files · ' + (p.bytes / 1073741824).toFixed(1) + ' GB · ' + pct + '%';
         path.textContent = p.path;
       });
-      json = await invoke('scan_drive', { drive });
+      if (fresh === 'turbo') {
+        say('Turbo scan of ' + drive + '\\', 'Windows will ask for permission to read the drive’s file table…');
+        try { json = await invoke('scan_drive_turbo', { drive }); window.TURBO = true; }
+        catch (e) { window.TURBO_FAIL = String(e) === 'declined' ? 'Turbo scan needs admin permission, so this was a normal scan.' : 'Turbo scan didn’t work (' + e + '), so this was a normal scan.'; say('Surveying ' + drive + '\\', 'Counting files…'); }
+      }
+      if (!json) json = await invoke('scan_drive', { drive });
       stop();
     }
     window.DISK = JSON.parse(json);
     window.DISK.drives = drives; // free space as it is right now
     box.hidden = true;
     await start();
+    // live updates: the city follows changes on the drive
+    T.event.listen('disk-changed', e => { if (window.applyDiskChanges) applyDiskChanges(e.payload); });
+    invoke('watch_drive', { drive }).then(on => { window.LIVE = on; if (window.renderMoney) renderMoney(); }).catch(() => { });
+    if (window.TURBO_FAIL && window.toast) toast(TURBO_FAIL);
   } catch (e) {
     say('Something went wrong', String(e));
   }
