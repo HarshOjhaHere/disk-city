@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disk City</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=11">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="logo"><span class="logo-mark"></span>DISK CITY</div>
+    <nav class="crumbs" id="crumbs" aria-label="Folder path"></nav>
+    <div class="zoom">
+      <button class="pbtn sq" id="zoomOut" aria-label="Zoom out">−</button>
+      <span id="zoomLbl">2×</span>
+      <button class="pbtn sq" id="zoomIn" aria-label="Zoom in">+</button>
+    </div>
+    <div class="clock" id="clock"></div>
+  </header>
+
+  <div class="main">
+    <aside class="side">
+      <div class="hd">DRIVES</div>
+      <div id="drives"></div>
+      <div class="hd" id="modeHd"><span id="modeTitle">FOLDERS</span><span id="modeAct"></span></div>
+      <div class="scroll" id="pane"></div>
+      <div id="paneFoot"></div>
+    </aside>
+
+    <section class="map" id="map">
+      <canvas id="cv"></canvas>
+      <div id="labels"></div>
+      <div id="marker" class="marker" hidden><div class="mk-box" id="mkTxt"></div><div class="mk-arrow"></div></div>
+      <div id="tip" class="tip" hidden></div>
+      <div id="toast" class="toast"></div>
+      <div id="fade" class="fade"></div>
+    </section>
+
+    <aside class="right">
+      <div class="hd">SATELLITE</div>
+      <div class="mm-wrap"><canvas id="mm"></canvas></div>
+      <div class="hd">SELECTED</div>
+      <div id="info" class="info"></div>
+      <div class="hd">HOW TO READ IT</div>
+      <div class="legend">
+        <div><span class="lg lg-d"></span>District = a folder in this view. Bigger folder, bigger district.</div>
+        <div><span class="lg lg-b"></span>Block = a folder inside it. Taller buildings = more data packed in.</div>
+        <div><span class="lg lg-m"></span>Dark monolith = one single huge file.</div>
+        <div><span class="lg lg-p"></span>Houses and parks = small stuff.</div>
+        <div><span class="lg lg-j"></span>Blinking barrier = junk (Cleanup tab).</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="money" id="money"></div>
+  <nav class="menu" id="menu">
+    <button class="mb on" data-m="space"><b>SPACE</b><small>where it went</small></button>
+    <button class="mb" data-m="search"><b>SEARCH</b><small>find files</small></button>
+    <button class="mb" data-m="cleanup"><b>CLEANUP</b><small>free space</small></button>
+    <button class="mb" data-m="bin"><b>BIN</b><small>recycle yard</small></button>
+  </nav>
+</div>
+<script src="data.js?v=11"></script>
+<script>if (!window.DISK) document.write('<script src="data.sample.js"><\/script>');</script>
+<script src="life.js?v=11"></script>
+<script src="city.js?v=11"></script>
+</body>
+</html>
