@@ -1,6 +1,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod safety;
 mod scan;
 
@@ -11,6 +12,18 @@ use tauri::{AppHandle, Manager};
 
 fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Installed apps, biggest first in the viewer.
+#[tauri::command]
+async fn list_apps() -> Vec<apps::App> {
+    tauri::async_runtime::spawn_blocking(apps::list).await.unwrap_or_default()
+}
+
+/// Windows: starts the app's own uninstaller. macOS: moves the .app to the Trash.
+#[tauri::command]
+fn uninstall_app(id: String) -> Result<String, String> {
+    apps::uninstall(&id)
 }
 
 #[tauri::command]
@@ -201,7 +214,9 @@ fn main() {
             scan_drive,
             trash_paths,
             restore_paths,
-            reveal
+            reveal,
+            list_apps,
+            uninstall_app
         ])
         .run(tauri::generate_context!())
         .expect("Disk City failed to start");

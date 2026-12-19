@@ -99,7 +99,7 @@ fn home_dir() -> PathBuf {
 }
 
 /// Unix seconds to YYYY-MM-DD (UTC; the viewer only shows the day).
-fn day(t: u64) -> String {
+pub fn day(t: u64) -> String {
     if t == 0 {
         return String::new();
     }
@@ -175,7 +175,7 @@ fn skip_entry(_ctx: &Ctx, md: &fs::Metadata) -> bool {
 }
 
 #[cfg(windows)]
-fn disk_size(md: &fs::Metadata) -> u64 {
+pub fn disk_size(md: &fs::Metadata) -> u64 {
     md.len()
 }
 
@@ -276,7 +276,7 @@ fn skip_entry(ctx: &Ctx, md: &fs::Metadata) -> bool {
 
 /// Space actually used on disk: sparse files and iCloud placeholders count for what they take.
 #[cfg(unix)]
-fn disk_size(md: &fs::Metadata) -> u64 {
+pub fn disk_size(md: &fs::Metadata) -> u64 {
     use std::os::unix::fs::MetadataExt;
     md.blocks() * 512
 }

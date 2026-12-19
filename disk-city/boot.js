@@ -5,7 +5,7 @@
   const load = src => new Promise((ok, bad) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
   });
-  const start = async () => { await load('life.js'); await load('city.js'); };
+  const start = async () => { await load('life.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); };
   await load('settings.js'); // themes and text size apply before anything draws
   const T = window.__TAURI__;
 
@@ -21,6 +21,8 @@
     trash: items => invoke('trash_paths', { items }),
     restore: items => invoke('restore_paths', { items }),
     reveal: path => invoke('reveal', { path }),
+    apps: () => invoke('list_apps'),
+    uninstall: id => invoke('uninstall_app', { id }),
     switchDrive: d => { localStorage.setItem('drive', d); location.reload(); },
     rescan: () => { sessionStorage.setItem('rescan', '1'); location.reload(); },
   };

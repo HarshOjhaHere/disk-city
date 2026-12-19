@@ -70,6 +70,11 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 | `/` | search (`ext:mp4`, `size:>2gb`, or any name) |
 | Backspace / Esc | go up a level / clear |
 | Cleanup tab | tick junk, then press Demolish (simulated for now) |
+| Apps tab | pick an app and press Uninstall. Windows runs the app's own uninstaller; a Mac moves it to the Trash |
+| Drag a panel edge | make a side panel wider or narrower (double-click resets) |
+| `«` `»` `▾`, or `[` `]` `\` | fold a panel to icons, fold one section, shrink the bottom bar |
+| `M` | map only: fold everything |
+| Plane button, or `P` | how the plane flies: circle, follow cursor, figure eight, grand tour, wander, air show |
 
 ## Coming next
 

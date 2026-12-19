@@ -458,7 +458,7 @@ window.addEventListener('mousemove', e => {
     if (dragged || Math.abs(dx) + Math.abs(dy) > 4) { dragged = true; S.follow = false; mapEl.classList.add('drag'); cam.x -= dx / S.zoom; cam.y -= dy / S.zoom; clampCam(); down = [e.clientX, e.clientY]; }
   }
   if (e.target !== cv) { if (S.hover) { S.hover = null; $('tip').hidden = true; } return; }
-  const [wx, wy, r] = wpos(e); const tip = $('tip');
+  const [wx, wy, r] = wpos(e); const tip = $('tip'); S.mouse = [wx, wy];
   const egg = !dragged && window.lifeHover && lifeHover(wx, wy);
   if (egg) { S.hover = null; tip.innerHTML = egg; tip.hidden = false; const mr = mapEl.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - mr.left + 14, mapEl.clientWidth - 290) + 'px'; tip.style.top = (e.clientY - mr.top + 16) + 'px'; return; }
   const l = hit(wx, wy); S.hover = l;
@@ -492,6 +492,7 @@ cv.addEventListener('dblclick', e => {
 });
 mapEl.addEventListener('wheel', e => { e.preventDefault(); setZoom(S.zoom + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
 cv.addEventListener('mouseleave', () => { S.hover = null; $('tip').hidden = true; });
+mapEl.addEventListener('mouseleave', () => { S.mouse = null; });
 mm.addEventListener('click', e => { const r = mm.getBoundingClientRect(); S.follow = false; cam.x = (e.clientX - r.left) / r.width * WW - VW / 2; cam.y = (e.clientY - r.top) / r.height * WH - VH / 2; clampCam(); });
 $('zoomIn').onclick = () => setZoom(S.zoom + 1); $('zoomOut').onclick = () => setZoom(S.zoom - 1);
 document.addEventListener('keydown', e => {
@@ -529,7 +530,7 @@ function renderDrives() {
 function setMode(m) {
   S.mode = m; document.querySelectorAll('.mb').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   renderPane();
-  toast({ space: 'Click a district to see it · double-click to go inside', search: 'Type a name · the plane flies to it', cleanup: 'Junk blinks on the map · click it or tick it to mark', bin: 'Everything here can be restored' }[m]);
+  toast({ space: 'Click a district to see it · double-click to go inside', search: 'Type a name · the plane flies to it', cleanup: 'Junk blinks on the map · click it or tick it to mark', bin: 'Everything here can be restored', apps: 'Pick an app to uninstall it · biggest first' }[m]);
   if (m === 'search') setTimeout(() => { const i = $('q'); if (i) i.focus(); }, 0);
 }
 document.querySelectorAll('.mb').forEach(b => b.onclick = () => setMode(b.dataset.m));
@@ -540,6 +541,8 @@ function row(o) {
 }
 function renderPane() {
   const pane = $('pane'), foot = $('paneFoot'), act = $('modeAct'); foot.innerHTML = ''; act.innerHTML = '';
+  if (window.uiRails) uiRails();
+  if (S.mode === 'apps') { if (window.renderApps) renderApps(pane, foot, act); return; }
   if (S.mode === 'space') {
     $('modeTitle').textContent = 'FOLDERS';
     if (S.cur.parent) { act.innerHTML = '<button class="pbtn" id="upBtn">↑ UP</button>'; $('upBtn').onclick = up; }
@@ -727,14 +730,36 @@ async function demolish() {
 }
 
 /* ---------- frame loop ---------- */
+// Next stop for the touring and wandering plane: district centres (biggest first) or a random block.
+function waypoint(mode) {
+  const ds = city.dists.filter(d => d.lots.length); if (!ds.length) return [pl.ax, pl.ay];
+  if (mode === 'tour') { pl.ti = ((pl.ti || 0) + 1) % ds.length; const d = ds[pl.ti]; return P((d.x0 + d.ix1) / 2, (d.y0 + d.iy1) / 2); }
+  const d = ds[Math.floor(Math.random() * ds.length)], l = d.lots[Math.floor(Math.random() * d.lots.length)];
+  return P((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2);
+}
 function update() {
   S.time++;
   if (!(window.LIFE && LIFE.loop > 0)) {
-  let gx, gy, sp;
-  if (pl.fly) { gx = pl.tx; gy = pl.ty; sp = 2.6; } else { pl.oa += .02; gx = pl.ax + Math.cos(pl.oa) * 26; gy = pl.ay + Math.sin(pl.oa) * 13; sp = 1.1; }
+  let gx, gy, sp, k = .06;
+  const mode = SET.plane || 'circle';
+  if (pl.fly) { gx = pl.tx; gy = pl.ty; sp = 2.6; }
+  else if (mode === 'cursor' && S.mouse && !down) {
+    // chase the mouse; once there, circle tightly round it
+    const mx = S.mouse[0], my = S.mouse[1] + ALT, d = Math.hypot(mx - pl.x, my - pl.y);
+    if (d < 14) { pl.oa += .1; gx = mx + Math.cos(pl.oa) * 9; gy = my + Math.sin(pl.oa) * 4.5; sp = 1.4; }
+    else { gx = mx; gy = my; sp = Math.min(4.4, 1.3 + d * .028); pl.oa = Math.atan2(pl.y - my, pl.x - mx); }
+    k = .1; pl.ax = mx; pl.ay = my;
+  } else if (mode === 'eight') { pl.oa += .011; const a = pl.oa + .35; gx = pl.ax + Math.sin(a) * 74; gy = pl.ay + Math.sin(a * 2) * 24; sp = 1.5; }
+  else if (mode === 'tour' || mode === 'wander') {
+    if (!pl.wp || Math.hypot(pl.wp[0] - pl.x, pl.wp[1] - pl.y) < 14) pl.wp = waypoint(mode);
+    [gx, gy] = pl.wp; sp = mode === 'tour' ? 2 : 1.25; k = mode === 'tour' ? .05 : .035;
+  } else {
+    pl.oa += .02; gx = pl.ax + Math.cos(pl.oa) * 26; gy = pl.ay + Math.sin(pl.oa) * 13; sp = 1.1;
+    if (mode === 'stunts' && SET.motion !== 'reduced' && window.LIFE && S.time % 360 === 180) { LIFE.loop = 70; LIFE.loopA = Math.atan2(pl.vy, pl.vx); }
+  }
   const dx = gx - pl.x, dy = gy - pl.y, dd = Math.hypot(dx, dy) || 1;
-  pl.vx += (dx / dd * sp - pl.vx) * .06; pl.vy += (dy / dd * sp - pl.vy) * .06; pl.x += pl.vx; pl.y += pl.vy;
-  if (pl.fly && dd < 6) { pl.fly = false; pl.ax = pl.tx; pl.ay = pl.ty; pl.oa = Math.atan2((pl.y - pl.ay) / 13, (pl.x - pl.ax) / 26); }
+  pl.vx += (dx / dd * sp - pl.vx) * k; pl.vy += (dy / dd * sp - pl.vy) * k; pl.x += pl.vx; pl.y += pl.vy;
+  if (pl.fly && dd < 6) { pl.fly = false; pl.ax = pl.tx; pl.ay = pl.ty; pl.oa = Math.atan2((pl.y - pl.ay) / 13, (pl.x - pl.ax) / 26); pl.wp = null; if (mode === 'cursor') S.follow = false; }
   }
   if (S.time % 2 === 0) trail.push({ x: pl.x - pl.vx * 6, y: pl.y - ALT - pl.vy * 6, l: 1 });
   trail.forEach(t => { t.l -= .018; t.y -= .05; }); trail = trail.filter(t => t.l > 0);
