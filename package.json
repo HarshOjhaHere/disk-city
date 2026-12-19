@@ -1,0 +1,18 @@
+{
+  "name": "disk-city",
+  "private": true,
+  "version": "0.1.0",
+  "description": "See where your disk space went, as a pixel city",
+  "license": "MIT",
+  "scripts": {
+    "preview": "python -m http.server 8765 --bind 127.0.0.1 --directory disk-city",
+    "app": "tauri dev",
+    "build": "tauri build",
+    "fonts": "node scripts/copy-fonts.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/dotgothic16": "^5.0.0",
+    "@fontsource/pixelify-sans": "^5.0.0",
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

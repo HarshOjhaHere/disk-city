@@ -96,6 +96,18 @@ Boats in the water (sailboats, a cargo ship, speedboats leaving wakes), a train 
 
 All are harmless, rare or hidden, and turned off by reduced motion: a whale that sometimes surfaces · a cat on the tallest roof · clicking the plane 5 times makes it loop and leave a heart-colored trail · ↑↑↓↓←→←→ B A makes the city do a wave · typing "fireworks" in search (or freeing 10 GB in one go) sets off fireworks · a rare UFO borrows a car and gives it back.
 
+### Nuclear demolish (added 2026-12-19, the owner's request)
+
+Pressing Demolish now sends the plane over the marked blocks to drop a pixel bomb. It lands with a screen flash, a shake, a shockwave ring, a mushroom cloud that rises and cools from white-hot to grey, and flying rubble. Smaller chain blasts hit the other marked blocks, and then the buildings sink as before. A "Nuclear demolish" checkbox in Cleanup turns it off (buildings just sink). Reduced motion also turns it off.
+
+### Desktop app, first cut (2026-12-19)
+
+- **Shell:** Tauri 2. The existing viewer is copied to `dist/` (without anyone's scan) and loaded by `boot.js`, which talks to the Rust core.
+- **Scanner (Rust, `src-tauri/src/scan.rs`):** a parallel walk (rayon) that produces the same JSON as `scan.py`, with live progress events. The MFT reader is still to come; the walk is the fallback in the design anyway. Each drive's last scan is cached in the app's data folder, so the city opens instantly, and RESCAN refreshes it.
+- **Delete:** the `trash` crate moves items to the real Windows Recycle Bin after a confirm dialog. Temp and cache folders keep the folder and move only what's inside, so apps that expect the folder keep working. Files in use are skipped and reported. Restore uses the Recycle Bin itself, matched by original path and time.
+- **Safety check (`safety.rs`):** runs on every path, whatever the viewer sends. It refuses drive roots, top-level folders, Windows and program folders on any drive (except Windows\Temp), user profiles and their main folders, whole AppData roots, and relative or `..` paths.
+- **Installer:** NSIS, installed per user (no admin needed), with fonts bundled so nothing loads from the internet.
+
 ### Earlier idea: cloud and phone (parked)
 
 The owner first asked for cloud and phone access. A phone or a server can't read a PC's disk, so that would need the PC to upload its index. That clashes with "local only" for a public app, so it's parked.

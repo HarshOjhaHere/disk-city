@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Disk City</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div class="app">
   <header class="top">
     <div class="logo"><span class="logo-mark"></span>DISK CITY</div>
     <nav class="crumbs" id="crumbs" aria-label="Folder path"></nav>
+    <button class="pbtn cbtn" id="custBtn" aria-haspopup="dialog">⚙ CUSTOMIZE</button>
     <div class="zoom">
       <button class="pbtn sq" id="zoomOut" aria-label="Zoom out">−</button>
       <span id="zoomLbl">2×</span>
@@ -63,9 +63,7 @@
     <button class="mb" data-m="bin"><b>BIN</b><small>recycle yard</small></button>
   </nav>
 </div>
-<script src="data.js?v=11"></script>
-<script>if (!window.DISK) document.write('<script src="data.sample.js"><\/script>');</script>
-<script src="life.js?v=11"></script>
-<script src="city.js?v=11"></script>
+<div id="scanbox" class="scanbox" hidden><div class="sb-card"><div class="hd sb-title">Surveying</div><div class="sb-in"><div class="sb-sub">Starting…</div><div class="sb-bar"><i></i></div><div class="sb-path"></div><div class="sb-note">Disk City only reads your drive while it surveys. Nothing leaves this PC.</div></div></div></div>
+<script src="boot.js"></script>
 </body>
 </html>

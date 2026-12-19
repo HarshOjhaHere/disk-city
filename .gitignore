@@ -14,3 +14,8 @@ bin/
 obj/
 .DS_Store
 Thumbs.db
+
+# Build output
+dist/
+src-tauri/target/
+src-tauri/gen/

@@ -3,7 +3,7 @@
    and a few easter eggs. Loaded before city.js; it only touches city.js globals inside functions that
    city.js calls later, so load order is safe. Everything here turns off under reduced motion. */
 (function () {
-  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches || (window.SET && SET.motion === 'reduced');
   const L = window.LIFE = { loop: 0, wave: 0, T: 0 };
   const R = Math.random;
   const qa = a => a > .66 ? .9 : a > .33 ? .6 : .3;
@@ -250,6 +250,82 @@
     if (v === 'whale' && !RM && !L.whale) { L.whaleT = 1; return true; }
     return false;
   };
+  /* ---------- nuclear demolish: the plane drops a bomb on the marked blocks ---------- */
+  const B = { job: null, drops: [], queue: [], blasts: [], rings: [], rubble: [], flash: 0, shake: 0 };
+  const cvEl = document.getElementById('cv');
+  window.lifeBomb = (lots, then) => {
+    if (RM || !lots.length) return then();
+    B.job = { targets: lots.map(l => P((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2)), then, wait: 0 };
+  };
+  function boom(x, y, big) {
+    B.blasts.push({ x, y, f: 0, big, dur: big ? 230 : 120 });
+    B.rings.push({ x, y, r: 2, max: big ? 74 : 34 });
+    B.flash = Math.max(B.flash, big ? 1 : .4); B.shake = Math.max(B.shake, big ? 24 : 8);
+    const cols = ['#8a8e98', '#5a5650', '#c46446', '#d8d0b8', '#22211c', '#6f99d0'];
+    for (let i = 0; i < (big ? 44 : 16); i++) {
+      const a = R() * Math.PI * 2, s = .6 + R() * 2.2;
+      B.rubble.push({ x, y: y - 2, vx: Math.cos(a) * s, vy: -1.4 - R() * 2.6, gy: y + Math.sin(a) * s * 7, col: cols[i % cols.length], l: 1 });
+    }
+  }
+  function stepBomb() {
+    const j = B.job;
+    if (j && !j.dropped && (!pl.fly || ++j.wait > 300)) {
+      j.dropped = 1; const [tx, ty] = j.targets[0];
+      B.drops.push({ x: pl.x, y: pl.y - ALT + 4, tx, ty, vy: .2 }); toast('Bombs away!');
+    }
+    B.drops.forEach(d => {
+      d.vy += .1; d.y += d.vy; d.x += (d.tx - d.x) * .1;
+      if (d.y < d.ty) return;
+      d.done = 1; boom(d.tx, d.ty, true);
+      if (B.job) {
+        B.job.targets.slice(1).forEach((t, i) => B.queue.push({ x: t[0], y: t[1], wait: 14 + i * 10 }));
+        const then = B.job.then; B.job = null; setTimeout(then, 500);
+      }
+    });
+    B.drops = B.drops.filter(d => !d.done);
+    B.queue.forEach(q => { if (--q.wait === 0) boom(q.x, q.y, false); }); B.queue = B.queue.filter(q => q.wait > 0);
+    B.blasts.forEach(b => b.f++); B.blasts = B.blasts.filter(b => b.f < b.dur);
+    B.rings.forEach(r => r.r += r.max > 40 ? 2.4 : 1.6); B.rings = B.rings.filter(r => r.r < r.max);
+    B.rubble.forEach(p => { if (p.y < p.gy || p.vy < 0) { p.vy += .1; p.x += p.vx; p.y += p.vy; } else p.l -= .008; }); B.rubble = B.rubble.filter(p => p.l > 0);
+    B.flash *= .86; if (B.flash < .02) B.flash = 0;
+    if (B.shake > .5) { B.shake *= .9; cvEl.style.transform = 'translate(' + Math.round((R() - .5) * B.shake) + 'px,' + Math.round((R() - .5) * B.shake * .6) + 'px)'; }
+    else if (B.shake) { B.shake = 0; cvEl.style.transform = ''; }
+  }
+  function blob(cx, cy, r, col) { r = Math.max(1, Math.round(r)); for (let y = -r; y <= r; y++) { const w = Math.floor(Math.sqrt(Math.max(0, r * r - y * y))); px(ctx, Math.round(cx - w), Math.round(cy + y * .8), w * 2 + 1, 1, col); } }
+  const HEAT = [['#fffbe0', '#ffe39a', '#ffb347'], ['#ffb347', '#e0503f', '#a32d2d'], ['#d8d0b8', '#a8a39a', '#6e6a62'], ['#a8a39a', '#8a8e98', '#5a5650']];
+  function drawBlast(b) {
+    const s = b.big ? 1 : .55, f = b.f, t = f / b.dur, H = HEAT[t < .1 ? 0 : t < .3 ? 1 : t < .6 ? 2 : 3];
+    const fade = f > b.dur - 60 ? qa((b.dur - f) / 60) : 1;
+    alpha(ctx, fade, () => {
+      const skirt = Math.min(34 * s, f * .9 * s);               // dust rolling out along the ground
+      if (skirt > 2) { ctx.globalAlpha = fade * .6; for (let y = -skirt / 2.6; y <= skirt / 2.6; y++) { const w = Math.floor(skirt * Math.sqrt(Math.max(0, 1 - (y / (skirt / 2.6)) ** 2))); px(ctx, Math.round(b.x - w), Math.round(b.y + y), w * 2 + 1, 1, (y | 0) % 2 ? '#d8d0b8' : '#c9bfa2'); } ctx.globalAlpha = fade; }
+      if (f < 16) { blob(b.x, b.y - 4 * s, (2 + f * .7) * s, H[1]); blob(b.x, b.y - 5 * s, (1 + f * .45) * s, H[0]); return; }
+      const rise = Math.min(48 * s, (f - 10) * .75 * s), capR = (6 + Math.min(11, f * .22)) * s, cx = b.x, cy = b.y - 8 * s - rise;
+      const sw = Math.max(1, Math.round((2 + Math.min(3, f * .04)) * s));   // the stem
+      for (let y = Math.round(cy + capR * .5); y < b.y - 2; y++) px(ctx, cx - sw + ((y >> 2) % 2 ? 1 : 0), y, sw * 2, 1, (y >> 1) % 2 ? H[1] : H[2]);
+      blob(cx, cy + capR * .55, capR * .85, H[2]);                // dark underside of the cap
+      blob(cx, cy, capR, H[1]);
+      blob(cx - capR * .3, cy - capR * .3, capR * .55, H[0]);     // lit top
+      if (t < .3) for (let i = 0; i < 6; i++) px(ctx, Math.round(cx + (R() - .5) * capR * 2), Math.round(cy + (R() - .5) * capR), 1, 1, '#fffbe0');
+    });
+  }
+  function drawBombs() {
+    B.rubble.forEach(p => alpha(ctx, qa(p.l), () => px(ctx, Math.round(p.x), Math.round(p.y), 2, 2, p.col)));
+    B.blasts.forEach(drawBlast);
+    B.rings.forEach(r => alpha(ctx, qa(1 - r.r / r.max), () => { for (let a = 0; a < 6.283; a += 2 / Math.max(4, r.r)) px(ctx, Math.round(r.x + Math.cos(a) * r.r), Math.round(r.y + Math.sin(a) * r.r * .5), 1, 1, '#fffbe0'); }));
+    B.drops.forEach(d => {
+      const x = Math.round(d.x), y = Math.round(d.y);
+      px(ctx, x - 2, y - 4, 5, 1, '#3a3a36'); px(ctx, x, y - 5, 1, 2, '#3a3a36');   // tail fins
+      px(ctx, x - 1, y - 3, 3, 6, '#22211c'); px(ctx, x - 1, y - 3, 1, 4, '#6b7fa3');
+      px(ctx, x, y + 3, 1, 1, (L.T >> 2) % 2 ? '#e0403a' : '#ffe39a');
+      alpha(ctx, .6, () => px(ctx, x, y - 8 - ((L.T >> 1) % 3), 1, 1, '#ece7da'));
+    });
+    if (B.flash) alpha(ctx, Math.min(.85, B.flash), () => px(ctx, Math.floor(cam.x) - 2, Math.floor(cam.y) - 2, VW + 4, VH + 4, '#fff8e0'));
+  }
+  const baseUpdate = window.lifeUpdate, baseTop = window.lifeTop;
+  window.lifeUpdate = () => { baseUpdate(); stepBomb(); };
+  window.lifeTop = c2 => { baseTop(c2); drawBombs(); };
+
   const KONAMI = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
   let kbuf = [];
   document.addEventListener('keydown', e => {
