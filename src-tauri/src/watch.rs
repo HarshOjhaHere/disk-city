@@ -233,6 +233,10 @@ mod tests {
         t.measure(root);
         t
     }
+    /// Size as the scanner counts it: exact on Windows, whole disk blocks on a Mac.
+    fn sz(p: &Path) -> i64 {
+        scan::disk_size(&fs::metadata(p).unwrap()) as i64
+    }
     fn set(p: &[&Path]) -> HashSet<PathBuf> {
         p.iter().map(|x| x.to_path_buf()).collect()
     }
@@ -241,11 +245,12 @@ mod tests {
     fn delta_on_new_file() {
         let r = tmp("newfile");
         let mut t = baseline(&r);
+        let before = t.map[&scan::key(&r)].1 as i64;
         let f = r.join("a").join("b").join("three.bin");
         fs::write(&f, vec![0u8; 500]).unwrap();
         let ch = t.apply(&set(&[&f]));
-        assert_eq!(ch, vec![Change { path: r.join("a").join("b"), delta: 500 }]);
-        assert_eq!(t.map[&scan::key(&r)].1, 4500);
+        assert_eq!(ch, vec![Change { path: r.join("a").join("b"), delta: sz(&f) }]);
+        assert_eq!(t.map[&scan::key(&r)].1 as i64, before + sz(&f));
         let _ = fs::remove_dir_all(&r);
     }
 
@@ -254,10 +259,12 @@ mod tests {
         let r = tmp("rmdir");
         let mut t = baseline(&r);
         let b = r.join("a").join("b");
+        let two = sz(&b.join("two.bin"));
+        let one = sz(&r.join("a").join("one.bin"));
         fs::remove_dir_all(&b).unwrap();
         let ch = t.apply(&set(&[&b]));
-        assert_eq!(ch, vec![Change { path: r.join("a"), delta: -3000 }]);
-        assert_eq!(t.map[&scan::key(&r)].1, 1000);
+        assert_eq!(ch, vec![Change { path: r.join("a"), delta: -two }]);
+        assert_eq!(t.map[&scan::key(&r)].1 as i64, one);
         let _ = fs::remove_dir_all(&r);
     }
 
@@ -265,6 +272,7 @@ mod tests {
     fn delta_on_new_dir_with_files() {
         let r = tmp("newdir");
         let mut t = baseline(&r);
+        let before = t.map[&scan::key(&r)].1 as i64;
         let n = r.join("a").join("new");
         fs::create_dir_all(n.join("deep")).unwrap();
         fs::write(n.join("x.bin"), vec![0u8; 200]).unwrap();
@@ -272,8 +280,9 @@ mod tests {
         // the watcher reports the folder and the files in it; the folder must be counted once
         let ch = t.apply(&set(&[&n, &n.join("x.bin"), &n.join("deep").join("y.bin")]));
         let total: i64 = ch.iter().map(|c| c.delta).sum();
-        assert_eq!(total, 500);
-        assert_eq!(t.map[&scan::key(&r)].1, 4500);
+        let added = sz(&n.join("x.bin")) + sz(&n.join("deep").join("y.bin"));
+        assert_eq!(total, added);
+        assert_eq!(t.map[&scan::key(&r)].1 as i64, before + added);
         let _ = fs::remove_dir_all(&r);
     }
 
@@ -282,9 +291,10 @@ mod tests {
         let r = tmp("rmfile");
         let mut t = baseline(&r);
         let f = r.join("a").join("one.bin");
+        let one = sz(&f);
         fs::remove_file(&f).unwrap();
         let ch = t.apply(&set(&[&f]));
-        assert_eq!(ch, vec![Change { path: r.join("a"), delta: -1000 }]);
+        assert_eq!(ch, vec![Change { path: r.join("a"), delta: -one }]);
         let _ = fs::remove_dir_all(&r);
     }
 }
