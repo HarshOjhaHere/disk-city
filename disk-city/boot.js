@@ -5,7 +5,7 @@
   const load = src => new Promise((ok, bad) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
   });
-  const start = async () => { await load('life.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); };
+  const start = async () => { await load('life.js'); await load('islands.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); };
   await load('settings.js'); // themes and text size apply before anything draws
   const T = window.__TAURI__;
 

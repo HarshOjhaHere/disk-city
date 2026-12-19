@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'disk-city'), out = join(root, 'dist');
-const keep = ['index.html', 'style.css', 'fonts.css', 'boot.js', 'settings.js', 'life.js', 'city.js', 'apps.js', 'ui.js', 'fonts'];
+const keep = ['index.html', 'style.css', 'fonts.css', 'boot.js', 'settings.js', 'life.js', 'islands.js', 'city.js', 'apps.js', 'ui.js', 'fonts'];
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

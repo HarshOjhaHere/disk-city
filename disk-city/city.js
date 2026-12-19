@@ -77,7 +77,7 @@ const monoPal = p => ({ t: mix(p.l, '#141821', .3), l: mix(p.l, '#0e1118', .55),
 const MONO = { t: '#4c5568', l: '#1f2431', r: '#2d3445', rim: '#7fd3e6', roof: '#4c5568', g: '#c9ccd4', gl: '#aeb3bf', win: '#7fd3e6', win2: '#7fd3e6', sh: '#141821' };
 
 /* ---------- geometry ---------- */
-const G = 28, L = G - 5, OY = 76, OX = G * 8 + 8, WW = G * 16 + 16, WH = G * 8 + OY + 24;
+const G = 28, L = G - 5, SEAW = 13, OY = 76 + SEAW * 8, OX = (G + 2 * SEAW) * 8 + 8, WW = (G + 2 * SEAW) * 16 + 16, WH = (G + 2 * SEAW) * 8 + 76 + 24; // SEAW: tiles of open sea around the city, where the islands live
 const P = (x, y) => [(x - y) * 8 + OX, (x + y) * 4 + OY];
 const corners = (x0, y0, x1, y1) => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)];
 const yU = (x, A, D) => x < A[0] ? D[1] - Math.floor((x - D[0]) / 2) : A[1] + Math.floor((x - A[0]) / 2);
@@ -326,8 +326,10 @@ function tree(c, o) {
 let sinkJob = null;
 function renderWorld() {
   g.fillStyle = TX('#3b78c2'); g.fillRect(0, 0, WW, WH);
+  if (window.isleSea) isleSea(g);
   for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) drawGround(x, y);
   if (SET.islands) drawShores();
+  if (window.isleLand) isleLand(g);
   const lotK = sinkJob ? sinkJob.lots : null;
   objs.forEach(o => {
     if (o.kind === 'tree') return tree(g, o);
@@ -773,6 +775,7 @@ function update() {
   }
   dust.forEach(p => { p.x += p.vx; p.y += p.vy; p.l -= .025; }); dust = dust.filter(p => p.l > 0);
   if (window.lifeUpdate) lifeUpdate();
+  if (window.isleUpdate) isleUpdate();
 }
 function outlineLot(l, col, dashed) {
   objs.forEach(o => {
@@ -796,6 +799,7 @@ function draw() {
   ctx.translate(-cx, -cy);
   const fr = Math.floor(S.time / 20);
   for (let i = 0; i < 26 && waterPts.length; i++) { const p = waterPts[h2(i, fr, 3) % waterPts.length]; px(ctx, p[0] - 3 + h2(i, fr, 5) % 7, p[1] - 1 + h2(i, fr, 6) % 3, 1, 1, '#e6f1fb'); }
+  if (window.isleDraw) isleDraw(ctx);
   if (window.lifeCars) lifeCars(ctx); else cars.forEach(c => { const [x, y] = P(c.x + .5 + c.dx * c.t, c.y + .5 + c.dy * c.t); px(ctx, Math.round(x) - 1, Math.round(y) - 1, 3, 2, c.col); px(ctx, Math.round(x) - 1, Math.round(y) + 1, 3, 1, '#22211c'); });
   if (window.lifeDraw) lifeDraw(ctx);
   if (S.mode === 'cleanup' && city) city.dists.forEach(d => d.lots.forEach(l => {
@@ -815,6 +819,7 @@ function draw() {
   const pr = (S.time >> 1) % 2; const [hx, hy] = [pl.x + Math.cos(ang) * 10, pl.y - ALT + Math.sin(ang) * 10];
   px(ctx, Math.round(hx - Math.sin(ang) * (pr ? 4 : 1)), Math.round(hy + Math.cos(ang) * (pr ? 4 : 1)), 1, 1, '#22211c');
   if (window.lifeTop) lifeTop(ctx);
+  if (window.isleTop) isleTop(ctx);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   placeOverlays();
 }

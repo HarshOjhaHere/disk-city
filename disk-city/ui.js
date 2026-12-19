@@ -8,6 +8,9 @@
   const save = () => { const o = Object.assign({}, SET); delete o.reduce; localStorage.setItem('dc.settings', JSON.stringify(o)); };
   const main = document.querySelector('.main'), side = document.querySelector('.side'), right = document.querySelector('.right'), root = document.documentElement;
   const RAIL = 58;
+  // Small windows fold panels on their own (not saved); opening one by hand wins until the window grows back.
+  const force = { l: false, r: false, b: false, d: false };
+  const auto = () => ({ l: innerWidth < 760 && !force.l && !U.float, r: innerWidth < 1000 && !force.r, b: innerHeight < 640 && !force.b });
 
   /* ---------- rails: what a folded panel shows ---------- */
   const MODE = { space: ['city', 'FOLDERS'], search: ['find', 'SEARCH'], cleanup: ['broom', 'CLEAN'], bin: ['bin', 'BIN'], apps: ['apps', 'APPS'] };
@@ -25,14 +28,17 @@
   /* ---------- apply ---------- */
   function apply() {
     U.lw = Math.max(220, Math.min(560, U.lw)); U.rw = Math.max(210, Math.min(520, U.rw));
-    main.style.gridTemplateColumns = (U.lc ? RAIL : U.lw) + 'px minmax(0,1fr) ' + (U.rc ? RAIL : U.rw) + 'px';
-    root.classList.toggle('lc', U.lc); root.classList.toggle('rc', U.rc); root.classList.toggle('bc', U.bc);
-    document.querySelectorAll('[data-fold]').forEach(h => { const f = !!U.fold[h.dataset.fold]; h.classList.toggle('folded', f); const b = h.querySelector('.fb'); if (b) { b.textContent = f ? '▸' : '▾'; b.setAttribute('aria-expanded', !f); } });
+    const a = auto(), lc = U.lc || a.l, rc = U.rc || a.r, bc = U.bc || a.b;
+    const lw = Math.min(U.lw, Math.max(220, innerWidth * .4)), rw = Math.min(U.rw, Math.max(210, innerWidth * .3));
+    main.style.gridTemplateColumns = (lc ? RAIL : lw) + 'px minmax(0,1fr) ' + (rc ? RAIL : rw) + 'px';
+    root.classList.toggle('lc', lc); root.classList.toggle('rc', rc); root.classList.toggle('bc', bc); root.classList.toggle('lfloat', !!U.float);
+    const shortD = innerHeight < 700 && !force.d;
+    document.querySelectorAll('[data-fold]').forEach(h => { const f = !!U.fold[h.dataset.fold] || (h.dataset.fold === 'drives' && shortD); h.classList.toggle('folded', f); const b = h.querySelector('.fb'); if (b) { b.textContent = f ? '▸' : '▾'; b.setAttribute('aria-expanded', !f); } });
     const on = (id, v) => { const b = document.getElementById(id); if (b) { b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); } };
-    on('tgL', !U.lc); on('tgB', !U.bc); on('tgR', !U.rc); on('tgM', U.lc && U.rc && U.bc);
-    rails(); save();
+    on('tgL', !lc); on('tgB', !bc); on('tgR', !rc); on('tgM', lc && rc && bc);
+    rails(); placeFloat(); save();
   }
-  const toggle = k => { U[k] = !U[k]; apply(); };
+  const toggle = k => { const f = k[0] === 'l' ? 'l' : k[0] === 'r' ? 'r' : 'b'; if (!U[k] && auto()[f]) force[f] = true; else U[k] = !U[k]; apply(); };
   function mapOnly() { const all = U.lc && U.rc && U.bc; U.lc = U.rc = U.bc = !all; apply(); toast(all ? 'Panels are back' : 'Map only · press M to bring the panels back'); }
 
   /* ---------- build the controls ---------- */
@@ -44,7 +50,7 @@
   hds[1].dataset.to = 'pane';
   document.querySelectorAll('[data-fold]').forEach(h => {
     h.insertAdjacentHTML('beforeend', '<span class="hbtns"><button class="pbtn fb" title="Fold this section">▾</button></span>');
-    h.querySelector('.fb').onclick = e => { e.stopPropagation(); U.fold[h.dataset.fold] = !U.fold[h.dataset.fold]; apply(); };
+    h.querySelector('.fb').onclick = e => { e.stopPropagation(); const k = h.dataset.fold; if (k === 'drives' && !U.fold[k] && innerHeight < 700 && !force.d) force.d = true; else U.fold[k] = !U.fold[k]; apply(); };
   });
   hds[0].querySelector('.hbtns').insertAdjacentHTML('beforeend', '<button class="pbtn cb" title="Fold the panel to icons  [">«</button>');
   rhds[0].querySelector('.hbtns').insertAdjacentHTML('afterbegin', '<button class="pbtn cb" title="Fold the panel to icons  ]">»</button>');
@@ -66,8 +72,8 @@
   // Rail buttons open the panel and bring the right section into view.
   document.addEventListener('click', e => {
     const b = e.target.closest('.rb'); if (!b) return;
-    const s = b.dataset.open; if (s === 'l') U.lc = false; else U.rc = false;
-    if (b.dataset.to) U.fold[b.dataset.to] = false;
+    const s = b.dataset.open; U[s + 'c'] = false; force[s] = true;
+    if (b.dataset.to) { U.fold[b.dataset.to] = false; if (b.dataset.to === 'drives') force.d = true; }
     apply();
     const t = b.dataset.to && document.querySelector('[data-fold="' + b.dataset.to + '"], [data-to="' + b.dataset.to + '"]');
     if (t) setTimeout(() => t.scrollIntoView({ block: 'nearest' }), 0);
@@ -82,6 +88,7 @@
       const mv = ev => {
         const w = w0 + (L ? ev.clientX - x0 : x0 - ev.clientX);
         if (w < 150) { if (!U[L ? 'lc' : 'rc']) { U[L ? 'lc' : 'rc'] = true; if (w0 > RAIL) U[L ? 'lw' : 'rw'] = w0; apply(); } return; }
+        force[L ? 'l' : 'r'] = true;
         U[L ? 'lc' : 'rc'] = false; U[L ? 'lw' : 'rw'] = w; apply();
       };
       const upH = () => { h.classList.remove('on'); root.classList.remove('resizing'); h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', upH); h.removeEventListener('pointercancel', upH); };
@@ -91,6 +98,47 @@
     h.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = (e.key === 'ArrowRight') === L ? 20 : -20; U[L ? 'lw' : 'rw'] += d; apply(); } });
     h.tabIndex = 0; h.setAttribute('role', 'separator'); h.setAttribute('aria-orientation', 'vertical'); h.setAttribute('aria-label', (L ? 'Left' : 'Right') + ' panel width');
   });
+
+  /* ---------- the list as a window: pop it out of the panel, drag it anywhere, resize it ---------- */
+  const lb = document.createElement('div'); lb.className = 'listbox'; lb.id = 'listbox';
+  const mh = document.getElementById('modeHd'); side.insertBefore(lb, mh);
+  lb.append(mh, document.getElementById('pane'), document.getElementById('paneFoot'));
+  mh.insertAdjacentHTML('beforeend', '<span class="hbtns"><button class="pbtn fl" id="popBtn"></button></span>');
+  lb.insertAdjacentHTML('beforeend', '<div class="grip" title="Drag to resize"></div>');
+  const popBtn = document.getElementById('popBtn');
+  side.insertBefore(Object.assign(document.createElement('div'), { className: 'lhint', innerHTML: '<p>The list is in its own window. Drag its title to move it, or its corner to resize it.</p><button class="pbtn" id="dockBtn">PUT IT BACK HERE</button>' }), side.querySelector('.rsz'));
+  document.getElementById('dockBtn').onclick = () => setFloat(false);
+  function placeFloat() {
+    popBtn.innerHTML = U.float ? ic('dock') : ic('float');
+    popBtn.title = U.float ? 'Put the list back in the side panel' : 'Pop the list out into its own window you can move';
+    if (!U.float) { if (lb.parentNode !== side) side.insertBefore(lb, side.querySelector('.rsz')); lb.style.cssText = ''; return; }
+    if (lb.parentNode !== document.body) document.body.appendChild(lb);
+    // stays between the top bar and the stats bar, so the tabs are never covered
+    const F = U.float, W = innerWidth, m = main.getBoundingClientRect(), T = m.top + 4, B = m.bottom - 4;
+    F.w = Math.max(240, Math.min(F.w, W - 16)); F.h = Math.max(160, Math.min(F.h, B - T));
+    F.x = Math.max(8, Math.min(F.x, W - F.w - 8)); F.y = Math.max(T, Math.min(F.y, B - F.h));
+    Object.assign(lb.style, { left: F.x + 'px', top: F.y + 'px', width: F.w + 'px', height: F.h + 'px' });
+  }
+  function setFloat(on) {
+    if (on) { const r = document.getElementById('map').getBoundingClientRect(); U.float = { x: r.left + 14, y: r.top + 14, w: 330, h: Math.min(560, r.height - 28) }; }
+    else U.float = null;
+    apply(); toast(on ? 'The list is a window now · drag its title to move it' : 'The list is back in the side panel');
+  }
+  popBtn.onclick = e => { e.stopPropagation(); setFloat(!U.float); };
+  const drag = (el, fn) => el.addEventListener('pointerdown', e => {
+    if (!U.float || e.button !== 0 || (el === mh && e.target.closest('button,input,select,a'))) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId); root.classList.add('resizing');
+    const x0 = e.clientX, y0 = e.clientY, F0 = Object.assign({}, U.float);
+    const mv = ev => { fn(F0, ev.clientX - x0, ev.clientY - y0); placeFloat(); };
+    const up = () => { root.classList.remove('resizing'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); save(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  drag(mh, (F0, dx, dy) => { U.float.x = F0.x + dx; U.float.y = F0.y + dy; });
+  drag(lb.querySelector('.grip'), (F0, dx, dy) => { U.float.w = F0.w + dx; U.float.h = F0.h + dy; });
+  mh.addEventListener('dblclick', e => { if (U.float && !e.target.closest('button,input')) setFloat(false); });
+  // Picking a tab means you want its list: open the panel if it was folded away.
+  document.getElementById('menu').addEventListener('click', e => { if (!e.target.closest('.mb') || U.float) return; if (U.lc || auto().l) { U.lc = false; force.l = true; apply(); } });
+  let rq = 0; addEventListener('resize', () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(apply); });
 
   /* ---------- plane modes ---------- */
   const PLANE = [
@@ -140,6 +188,6 @@
   });
 
   window.uiRails = rails;
-  window.uiReset = () => { Object.assign(U, { lw: 300, rw: 250, lc: false, rc: false, bc: false, fold: {} }); apply(); };
+  window.uiReset = () => { Object.assign(U, { lw: 300, rw: 250, lc: false, rc: false, bc: false, fold: {}, float: null }); force.l = force.r = force.b = force.d = false; apply(); };
   apply();
 })();
