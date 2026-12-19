@@ -75,17 +75,18 @@
       load(); return;
     }
     const all = A.list, total = all.reduce((s, a) => s + (a.size || 0), 0), list = sorted(), max = Math.max(1, ...list.map(a => a.size || 0));
-    let html = '<div class="summary">' + all.length + ' apps take up<div class="big">' + fmt(total) + '</div>Pick one to uninstall it. Items tagged CHECK FIRST are shared parts other apps may need.</div>' +
+    let html = '<div class="summary sm"><b class="big">' + fmt(total) + '</b> in ' + all.length + ' apps · pick one to uninstall it</div>' +
       '<div class="sbox"><input id="aq" placeholder="Filter apps by name or maker" autocomplete="off" spellcheck="false" value="' + esc(A.q) + '"></div>';
     if (A.err) html += '<div class="note">Couldn’t read the app list: ' + esc(A.err) + '</div>';
     html += list.map(a => {
       const pend = A.pending.has(a.id);
-      const sub = [a.publisher, a.version && 'v' + a.version, a.date && 'installed ' + a.date].filter(Boolean).join(' · ');
-      return row({ cls: 'item app' + (A.sel === a.id ? ' sel' : ''), attr: ' data-app="' + esc(a.id) + '"', lead: '<span class="appic" style="background:' + TXB(color(a.name)) + '">' + esc(initials(a.name)) + '</span>',
-        name: a.name, nameHtml: esc(a.name), tag: pend ? 'UNINSTALLING…' : a.caution ? 'CHECK FIRST' : '', size: a.size ? fmt(a.size) : '–', sub, title: a.name + (a.location ? '\n' + a.location : ''),
+      // CHECK FIRST goes on the second line so the name keeps its room
+      const sub = [a.caution && !pend ? 'CHECK FIRST' : '', a.publisher, a.version && 'v' + a.version, a.date && 'installed ' + a.date].filter(Boolean).join(' · ');
+      return row({ cls: 'item approw' + (A.sel === a.id ? ' sel' : ''), attr: ' data-app="' + esc(a.id) + '"', lead: '<span class="appic" style="background:' + TXB(color(a.name)) + '">' + esc(initials(a.name)) + '</span>',
+        name: a.name, nameHtml: esc(a.name), tag: pend ? 'UNINSTALLING…' : '', size: a.size ? fmt(a.size) : '–', sub, title: a.name + (a.location ? '\n' + a.location : ''),
         share: Math.round((a.size || 0) / max * 100), col: TXB(color(a.name)) });
     }).join('') || '<div class="empty">' + (A.q ? 'No app matches “' + esc(A.q) + '”.' : 'No apps found.') + '</div>';
-    html += '<div class="note">' + (MAC ? 'Apps in your Applications folder. Apple’s own apps aren’t listed.' : 'Store apps aren’t listed here. Remove those in Settings › Apps.') + '</div>';
+    html += '<div class="note">CHECK FIRST marks shared parts, like runtimes and drivers, that other apps may need. ' + (MAC ? 'Apps in your Applications folder. Apple’s own apps aren’t listed.' : 'Store apps aren’t listed here. Remove those in Settings › Apps.') + '</div>';
     pane.innerHTML = html;
     const q = $('aq'); q.oninput = () => { A.q = q.value; const pos = q.selectionStart; renderPane(); const n = $('aq'); n.focus(); n.setSelectionRange(pos, pos); };
     pane.querySelectorAll('[data-app]').forEach(r => r.onclick = () => {
