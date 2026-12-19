@@ -29,14 +29,14 @@
   const say = (title, sub) => { box.hidden = false; box.querySelector('.sb-title').textContent = title; if (sub != null) box.querySelector('.sb-sub').textContent = sub; };
   try {
     const drives = await invoke('list_drives');
-    if (!drives.length) { say('No drives found', 'Disk City could not see any drives on this PC.'); return; }
+    if (!drives.length) { say('No drives found', 'Disk City could not see any drives on this computer.'); return; }
     let drive = localStorage.getItem('drive');
-    if (!drives.some(d => d.n === drive)) drive = (drives.find(d => d.n === 'C:') || drives[0]).n;
+    if (!drives.some(d => d.n === drive)) drive = (drives.find(d => d.n === 'C:' || d.n === '/') || drives[0]).n;
 
     const fresh = sessionStorage.getItem('rescan'); sessionStorage.removeItem('rescan');
     let json = fresh ? null : await invoke('load_cache', { drive });
     if (!json) {
-      say('Surveying ' + drive + '\\', 'Counting files…');
+      say('Surveying ' + (drives.find(d => d.n === drive).label || drive + '\\'), 'Counting files…');
       const bar = box.querySelector('.sb-bar i'), path = box.querySelector('.sb-path');
       const stop = await T.event.listen('scan-progress', e => {
         const p = e.payload, pct = p.used ? Math.min(99, Math.round(p.bytes / p.used * 100)) : 0;

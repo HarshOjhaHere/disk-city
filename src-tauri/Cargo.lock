@@ -565,8 +565,9 @@ dependencies = [
 
 [[package]]
 name = "disk-city"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "libc",
  "rayon",
  "serde",
  "serde_json",

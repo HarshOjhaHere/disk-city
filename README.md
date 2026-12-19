@@ -6,22 +6,32 @@ Every folder is a district. Bigger folders take more land, and denser data build
 
 Boats sail past, trains run along the shore, and a red biplane flies you to whatever you search for. There are also a few secrets.
 
-> **Status: early.** The Windows app scans your drives and moves junk to the real Recycle Bin, always after you confirm, and you can restore it. The browser preview only simulates deleting. See [docs/design.md](docs/design.md).
+> **Status: early.** The app runs on Windows and Mac. It scans your drives and moves junk to the Recycle Bin or the Trash, always after you confirm, and you can bring it back. The browser preview only simulates deleting. See [docs/design.md](docs/design.md).
 
-## The Windows app
+## Download
 
-Download the installer from Releases and run it. It installs just for you, with no admin needed. The installer isn't code-signed yet, so Windows SmartScreen may warn: click **More info → Run anyway**.
+Get the latest from [Releases](https://github.com/hahacoder1212/disk-city/releases/latest).
 
-When you demolish junk, the plane drops a bomb on it 💥 (turn that off in Cleanup if you prefer the calm version). Everything goes to the Recycle Bin, so you can bring it back from BIN.
+- **Windows 10 and 11:** run `DiskCity_…_x64-setup.exe`. It installs just for you, with no admin needed. The installer isn't code-signed yet, so SmartScreen may warn: click **More info → Run anyway**.
+- **Mac (macOS 11 or later, Apple silicon and Intel):** open `DiskCity_…_mac_universal.dmg` and drag Disk City to Applications. The app isn't signed by Apple yet. The first time, right-click it and choose **Open**, or click **Open Anyway** in System Settings › Privacy & Security.
+  - macOS hides some folders from apps. For the full picture, add Disk City under **Full Disk Access** in System Settings › Privacy & Security.
+  - Junk goes to the Trash through Finder, so **Put Back** works. macOS will ask once whether Disk City may control Finder.
+
+When you demolish junk, the plane drops a bomb on it 💥 (turn that off in Cleanup if you prefer the calm version). Nothing is deleted for good: it all goes to the Recycle Bin or the Trash.
 
 ### Build it yourself
 
-You need Node, Rust (`winget install Rustlang.Rustup`) and the Microsoft C++ build tools (`winget install Microsoft.VisualStudio.2022.BuildTools`, with the "Desktop development with C++" workload).
+Every tag like `v0.2.0` is built for both systems by [GitHub Actions](.github/workflows/build.yml), and the installers are attached to the release.
+
+To build on your own computer you need Node and Rust ([rustup.rs](https://rustup.rs)), plus:
+
+- **Windows:** the Microsoft C++ build tools (`winget install Microsoft.VisualStudio.2022.BuildTools`, with the "Desktop development with C++" workload).
+- **Mac:** the Xcode command line tools (`xcode-select --install`).
 
 ```powershell
 npm install
 npm run app      # run it with live reload
-npm run build    # makes the installer in src-tauri/target/release/bundle/nsis/
+npm run build    # makes the installer in src-tauri/target/release/bundle/
 ```
 
 If the build fails with `LNK1104: cannot open file`, the project folder's path is too long for the linker. Build into a short folder instead:
@@ -49,7 +59,7 @@ python -m http.server 8765 --directory disk-city
 
 The scanner only reads; it never changes or deletes anything. A full C: drive takes about a minute. Folders that need admin rights are counted as "couldn't read".
 
-`disk-city/data.js` lists your real folder names, so it is in `.gitignore`. Don't commit it.
+`disk-city/data.js` lists your real folder names. Don't commit it. Add it to `.git/info/exclude` in your copy so git never picks it up.
 
 ## Using it
 
@@ -64,14 +74,16 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 ## Coming next
 
 - Faster scanning that reads the drive's file table (like Everything) and stays up to date.
-- 5 themes you can adjust, island mode, and accessibility options: reduced motion, high contrast, larger text, colorblind-safe palettes, and full keyboard use.
+- Colorblind-safe palettes and full keyboard use.
+- Signed installers, so Windows and macOS stop warning.
 - Fully local: no uploads, no accounts, no telemetry.
 
 ## Layout
 
 ```
 disk-city/   the viewer (index.html, boot.js, city.js, life.js, style.css, fonts/, data.sample.js)
-src-tauri/   the Windows app: Rust scanner, Recycle Bin moves, safety checks
+src-tauri/   the desktop app for Windows and Mac: Rust scanner, Recycle Bin / Trash moves, safety checks
+.github/     the build that makes the Mac and Windows installers
 scripts/     copy-web.mjs (viewer → dist/), copy-fonts.mjs, make_icon.py
 scanner/     scan.py (read-only scanner for the browser preview), make_sample.py, scan.cs (unused)
 docs/        design.md

@@ -20,10 +20,18 @@ fn list_drives() -> Vec<scan::Drive> {
 
 fn cache_file(app: &AppHandle, drive: &str) -> Result<PathBuf, String> {
     let root = scan::drive_root(drive)?;
-    let letter = root.to_string_lossy().chars().next().unwrap_or('X');
+    let r = root.to_string_lossy();
+    // "C" on Windows; "root" or "Volumes_Backup" on a Mac.
+    let name: String = if cfg!(windows) {
+        r.chars().next().unwrap_or('X').to_string()
+    } else if r == "/" {
+        "root".into()
+    } else {
+        r.trim_matches('/').chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+    };
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("scans");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join(format!("{}.json", letter)))
+    Ok(dir.join(format!("{}.json", name)))
 }
 
 /// The last scan of a drive, so the city opens instantly. Stays on this PC only.
@@ -108,6 +116,7 @@ async fn trash_paths(items: Vec<TrashReq>) -> Result<Vec<TrashRes>, String> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 struct RestoreReq {
     p: String,
     since: i64,
@@ -115,6 +124,7 @@ struct RestoreReq {
 
 /// Puts back what Disk City moved: items in the Recycle Bin whose original path is the given
 /// path or inside it, and that were binned since that moment.
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 async fn restore_paths(items: Vec<RestoreReq>) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -125,7 +135,7 @@ async fn restore_paths(items: Vec<RestoreReq>) -> Result<usize, String> {
                 let op = it.original_path().to_string_lossy().to_lowercase();
                 items.iter().any(|r| {
                     let p = r.p.to_lowercase();
-                    it.time_deleted >= r.since - 5 && (op == p || op.starts_with(&format!("{}\\", p)))
+                    it.time_deleted >= r.since - 5 && (op == p || op.starts_with(&format!("{}{}", p, std::path::MAIN_SEPARATOR)))
                 })
             })
             .collect();
@@ -139,7 +149,36 @@ async fn restore_paths(items: Vec<RestoreReq>) -> Result<usize, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// macOS doesn't let apps read the Trash's list of original locations, so Finder does it:
+/// items Disk City moves there keep "Put Back".
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn restore_paths(items: Vec<RestoreReq>) -> Result<usize, String> {
+    let _ = items;
+    Err("On a Mac, open the Trash in Finder, select it and choose Put Back.".into())
+}
+
+/// Opens Finder with the item selected.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn reveal(path: String) -> Result<(), String> {
+    if !PathBuf::from(&path).is_absolute() {
+        return Err("That isn't a full path.".into());
+    }
+    std::process::Command::new("open").arg("-R").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Opens the file manager on the item's folder.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[tauri::command]
+fn reveal(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let dir = p.parent().ok_or("That isn't a full path.")?;
+    std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Opens File Explorer with the item selected.
+#[cfg(windows)]
 #[tauri::command]
 fn reveal(path: String) -> Result<(), String> {
     use std::os::windows::process::CommandExt;

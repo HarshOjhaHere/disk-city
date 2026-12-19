@@ -1,8 +1,15 @@
 'use strict';
 /* Disk City viewer. In a browser it reads a saved scan and never touches files.
-   In the desktop app (window.APP) it can move junk to the Recycle Bin, after you confirm. */
+   In the desktop app (window.APP) it can move junk to the Recycle Bin or the Trash, after you confirm. */
 const DATA = window.DISK;
 const NATIVE = !!(window.APP && APP.native);
+/* Windows or macOS: path separator and the names people know. Older scans have neither field: Windows. */
+const SEP = DATA.sep || '\\', MAC = DATA.os === 'mac';
+const OSN = MAC ? 'macOS' : 'Windows', BINN = MAC ? 'Trash' : 'Recycle Bin', FM = MAC ? 'Finder' : 'Explorer';
+const joinP = (a, b) => a.endsWith(SEP) ? a + b : a + SEP + b;
+const baseName = p => p.split(SEP).filter(Boolean).pop() || p;
+const inside = (p, dir) => p === dir || p.startsWith(joinP(dir, ''));
+const rootLabel = () => MAC ? (DRIVE.label || ROOT.n) : ROOT.n + '\\';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = mb => mb < 0.001 ? '0 GB' : mb >= 1024 ? (mb / 1024).toFixed(mb >= 102400 ? 0 : 1) + ' GB' : mb >= 1 ? Math.round(mb) + ' MB' : Math.max(1, Math.round(mb * 1024)) + ' KB';
@@ -14,7 +21,7 @@ const h2 = (a, b, c) => (Math.imul(a * 73856093 ^ b * 19349663 ^ c * 83492791, 2
 const ROOT = DATA.tree;
 (function prep(n, parent, path, depth) {
   n.parent = parent; n.path = path; n.depth = depth; n.c = n.c || [];
-  n.c.forEach(k => prep(k, n, path + '\\' + k.n, depth + 1));
+  n.c.forEach(k => prep(k, n, joinP(path, k.n), depth + 1));
 })(ROOT, null, ROOT.n, 0);
 const ALL = [];
 (function walk(n) { if (n !== ROOT) ALL.push(n); n.c.forEach(walk); })(ROOT);
@@ -22,28 +29,30 @@ const byPath = new Map([[ROOT.path.toLowerCase(), ROOT]]);
 ALL.forEach(n => byPath.set(n.path.toLowerCase(), n));
 DATA.big.forEach(b => {
   if (byPath.has(b.p.toLowerCase())) return;
-  const name = b.p.split('\\').pop();
+  const name = baseName(b.p);
   const n = { n: name, s: b.s, m: b.m, k: 1, f: 1, c: [], path: b.p, loose: 1 };
   ALL.push(n);
 });
 function chain(path) {
-  const segs = path.split('\\'); const out = [ROOT]; let cur = ROOT;
-  if (segs[0].toLowerCase() !== ROOT.n.toLowerCase()) return out;
-  for (let i = 1; i < segs.length; i++) {
+  const out = [ROOT]; let cur = ROOT;
+  if (!inside(path.toLowerCase(), ROOT.path.toLowerCase())) return out;
+  const segs = path.slice(ROOT.path.length).split(SEP).filter(Boolean);
+  for (let i = 0; i < segs.length; i++) {
     const nx = cur.c.find(k => k.n.toLowerCase() === segs[i].toLowerCase());
     if (!nx) break; out.push(nx); cur = nx;
   }
   return out;
 }
-const PROT = /^c:\\(windows|program files|program files \(x86\)|programdata|\$recycle\.bin|system volume information|recovery|pagefile\.sys|hiberfil\.sys|swapfile\.sys|dumpstack\.log\.tmp)(\\|$)/i;
+const PROT = MAC ? /^\/(system|library|usr|bin|sbin|private|cores|applications|opt)(\/|$)/i : /^c:\\(windows|program files|program files \(x86\)|programdata|\$recycle\.bin|system volume information|recovery|pagefile\.sys|hiberfil\.sys|swapfile\.sys|dumpstack\.log\.tmp)(\\|$)/i;
 const isProt = p => PROT.test(p || '');
 const KNOWN_CACHE = /^(d3dscache|dxcache|nv_cache|gpucache|code cache|shadercache|grshadercache|inetcache|crashdumps|cache_data)$/i;
 const checkFirst = j => (j.cat === 'Caches' && j.s > 2048 && !KNOWN_CACHE.test(j.name)) || (j.cat === 'Old installers' && /\.(zip|rar|7z)$/i.test(j.name));
 const CATS = ['Temp files', 'Caches', 'Developer junk', 'Old installers'];
 const JUNK = DATA.junk.map(j => ({ ...j })).concat(DATA.installers.map(j => ({ ...j, cat: 'Old installers' })));
-JUNK.forEach((j, i) => { j.id = i; j.name = j.p.split('\\').pop(); j.dir = j.p.slice(0, j.p.length - j.name.length - 1); j.sel = false; j.removed = false; });
-let binNode = ROOT.c.find(k => k.n.toLowerCase() === '$recycle.bin');
-if (!binNode) { binNode = { n: '$Recycle.Bin', s: 0, k: 0, m: '', c: [], parent: ROOT, path: ROOT.path + '\\$Recycle.Bin', depth: 1 }; ROOT.c.push(binNode); }
+JUNK.forEach((j, i) => { j.id = i; j.name = baseName(j.p); j.dir = j.p.slice(0, j.p.length - j.name.length - 1); j.sel = false; j.removed = false; });
+const BIN_DIR = MAC ? 'Trash' : '$Recycle.Bin';
+let binNode = ROOT.c.find(k => k.n.toLowerCase() === BIN_DIR.toLowerCase());
+if (!binNode) { binNode = { n: BIN_DIR, s: 0, k: 0, m: '', c: [], parent: ROOT, path: joinP(ROOT.path, BIN_DIR), depth: 1 }; ROOT.c.push(binNode); }
 const DRIVE = DATA.drives.find(d => d.n.toUpperCase() === DATA.root.toUpperCase()) || { n: DATA.root, total: ROOT.s, free: 0 };
 let removedMB = 0;
 function applyRemove(j, sign) {
@@ -98,7 +107,7 @@ function squarify(items, x, y, w, h) {
   }
   return out;
 }
-const pseudo = (n, s, parent, extra) => ({ n, s, k: 0, m: '', c: [], pseudo: 1, parent, path: parent.path + '\\(' + n + ')', ...extra });
+const pseudo = (n, s, parent, extra) => ({ n, s, k: 0, m: '', c: [], pseudo: 1, parent, path: joinP(parent.path, '(' + n + ')'), ...extra });
 
 /* ---------- city layout: area follows data ---------- */
 function buildCity() {
@@ -144,7 +153,7 @@ function buildCity() {
   JUNK.forEach(j => {
     if (j.removed) return;
     const lp = j.p.toLowerCase();
-    const inP = (p) => lp === p || lp.startsWith(p + '\\');
+    const inP = (p) => inside(lp, p);
     const d = dists.find(d => d.node.members ? d.node.members.some(m => inP(m.path.toLowerCase())) : !d.node.pseudo && inP(d.node.path.toLowerCase()));
     if (!d) return;
     const lot = d.lots.find(l => !l.node.pseudo && inP(l.node.path.toLowerCase())) || d.lots.find(l => l.node.members && l.node.members.some(m => inP(m.path.toLowerCase()))) || d.lots[0];
@@ -408,8 +417,8 @@ function findIn(node) {
   if (!city) return null;
   for (const d of city.dists) { if (d.node === node) return d; for (const l of d.lots) if (l.node === node) return l; }
   const lp = (node.path || '').toLowerCase();
-  for (const d of city.dists) for (const l of d.lots) if (!l.node.pseudo && lp.startsWith(l.node.path.toLowerCase() + '\\')) return l;
-  for (const d of city.dists) if (!d.node.pseudo && lp.startsWith(d.node.path.toLowerCase() + '\\')) return d;
+  for (const d of city.dists) for (const l of d.lots) if (!l.node.pseudo && inside(lp, l.node.path.toLowerCase()) && lp !== l.node.path.toLowerCase()) return l;
+  for (const d of city.dists) if (!d.node.pseudo && inside(lp, d.node.path.toLowerCase()) && lp !== d.node.path.toLowerCase()) return d;
   for (const d of city.dists) for (const l of d.lots) if (l.node.members && l.node.members.includes(node)) return l;
   return null;
 }
@@ -458,7 +467,7 @@ window.addEventListener('mousemove', e => {
     let t2 = n === d.node ? 'Folder in ' + S.cur.n : 'in ' + d.node.n + (n.pseudo ? '' : ' · ' + share + '% of it');
     if (n.members) t2 = n.members.slice(0, 3).map(m => m.n).join(', ') + (n.members.length > 3 ? '…' : '');
     tip.innerHTML = '<div class="t1">' + esc(n.n) + ' · ' + fmt(n.s) + '</div><div class="t2">' + esc(t2) + '</div>' +
-      (isProt(n.path) ? '<div class="t2">Protected · Windows needs it</div>' : '') +
+      (isProt(n.path) ? '<div class="t2">Protected · ' + OSN + ' needs it</div>' : '') +
       (S.mode === 'cleanup' && l.junk.length ? '<div style="color:#a8681a">Junk inside: ' + fmt(l.junk.reduce((a, j) => a + j.s, 0)) + ' · click to mark</div>' : '') +
       '<div class="t2">' + (n.c && n.c.length && !n.pseudo ? 'Double-click to go inside' : 'Click for details') + '</div>';
     tip.hidden = false;
@@ -500,7 +509,7 @@ function renderCrumbs() {
   const el = $('crumbs'); el.innerHTML = '';
   ch.forEach((n, i) => {
     if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; el.appendChild(s); }
-    const b = document.createElement('button'); b.textContent = i === 0 ? n.n + '\\' : n.n; if (n === S.cur) b.className = 'cur';
+    const b = document.createElement('button'); b.textContent = i === 0 ? rootLabel() : n.n; if (n === S.cur) b.className = 'cur';
     b.onclick = () => setCur(n); el.appendChild(b);
   });
 }
@@ -509,13 +518,13 @@ function renderDrives() {
   el.innerHTML = DATA.drives.map(d => {
     const on = d.n.toUpperCase() === DATA.root.toUpperCase(), used = d.total - d.free, pct = Math.round(used / d.total * 100);
     return '<div class="drive ' + (on ? 'on' : 'off') + '" data-n="' + esc(d.n) + '"><div class="dicon"></div><div>' +
-      '<div class="dname"><b>' + esc(d.n) + ' Local disk</b><span>' + pct + '% full</span></div>' +
+      '<div class="dname"><b>' + (MAC ? esc(d.label || d.n) : esc(d.n) + ' Local disk') + '</b><span>' + pct + '% full</span></div>' +
       '<div class="meter' + (pct > 85 ? ' hot' : '') + '"><i style="width:' + pct + '%"></i></div>' +
       '<div class="dsub">' + (on ? fmt(d.free) + ' free of ' + fmt(d.total) : 'Not scanned yet') + '</div></div></div>';
   }).join('') + (DATA.drives.length === 1 ? '' : '<div class="note">Click a drive to switch.</div>');
   el.querySelectorAll('.drive.off').forEach(d => d.onclick = () => NATIVE ? APP.switchDrive(d.dataset.n) : toast('Scanning ' + d.dataset.n + ' needs the desktop app.'));
   const used = DRIVE.total - DRIVE.free;
-  if (seen < used * 0.95) el.insertAdjacentHTML('beforeend', '<div class="note">The scan could read ' + fmt(seen) + ' of the ' + fmt(used) + ' in use. The rest is in system folders that need admin rights.</div>');
+  if (seen < used * 0.95) el.insertAdjacentHTML('beforeend', '<div class="note">The scan could read ' + fmt(seen) + ' of the ' + fmt(used) + ' in use. ' + (MAC ? 'The rest is in folders macOS protects. To see them, give Disk City Full Disk Access in System Settings › Privacy & Security.' : 'The rest is in system folders that need admin rights.') + '</div>');
 }
 function setMode(m) {
   S.mode = m; document.querySelectorAll('.mb').forEach(b => b.classList.toggle('on', b.dataset.m === m));
@@ -535,7 +544,7 @@ function renderPane() {
     $('modeTitle').textContent = 'FOLDERS';
     if (S.cur.parent) { act.innerHTML = '<button class="pbtn" id="upBtn">↑ UP</button>'; $('upBtn').onclick = up; }
     const ds = city.dists.slice().sort((a, b) => b.node.s - a.node.s), mx = Math.max(...ds.map(d => d.node.s), 1);
-    pane.innerHTML = '<div class="note">' + esc(S.cur.path === ROOT.path ? ROOT.n + '\\' : S.cur.path) + ' · ' + fmt(S.cur.s) + ' in ' + ds.length + ' districts</div>' +
+    pane.innerHTML = '<div class="note">' + esc(S.cur.path === ROOT.path ? rootLabel() : S.cur.path) + ' · ' + fmt(S.cur.s) + ' in ' + ds.length + ' districts</div>' +
       ds.map((d, i) => {
         const n = d.node, enter = !n.pseudo && n.c.length;
         return row({ attr: ' data-i="' + city.dists.indexOf(d) + '"', sel: S.sel === n, lead: '<span class="sw" style="background:' + TXB(n.f ? monoPal(d.pal).r : d.pal.r) + '"></span>', name: n.n, nameHtml: esc(n.n), tag: isProt(n.path) ? 'LOCKED' : '', size: fmt(n.s), go: enter ? '›' : '', share: Math.round(n.s / mx * 100), col: TXB(d.pal.r) });
@@ -576,22 +585,22 @@ function renderPane() {
     });
     const sel = live.filter(j => j.sel), ss = sel.reduce((a, j) => a + j.s, 0);
     foot.innerHTML = '<div class="foot"><div class="line"><span>Marked</span><b>' + fmt(ss || 0.0001).replace(/^1 KB$/, '0 GB') + '</b></div>' +
-      '<button class="pbtn primary wide" id="demo">DEMOLISH → RECYCLE BIN</button><div class="fnote">' + (NATIVE ? 'Goes to the Windows Recycle Bin. You can bring it back from BIN.' : 'Browser preview: nothing on your disk is changed.') + '</div></div>';
+      '<button class="pbtn primary wide" id="demo">DEMOLISH → ' + BINN.toUpperCase() + '</button><div class="fnote">' + (NATIVE ? (MAC ? 'Goes to the Trash. Use Put Back in Finder to bring it back.' : 'Goes to the Windows Recycle Bin. You can bring it back from BIN.') : 'Browser preview: nothing on your disk is changed.') + '</div></div>';
     foot.firstChild.insertAdjacentHTML('beforeend', '<label class="calm"><input type="checkbox" id="blast"' + (SET.blast ? ' checked' : '') + '> Nuclear demolish (off: buildings just sink)</label>');
     $('blast').onchange = e => { SET.blast = e.target.checked; localStorage.setItem('dc.settings', JSON.stringify(SET)); };
     $('demo').onclick = demolish;
   } else {
     $('modeTitle').textContent = 'RECYCLE YARD';
     const gone = JUNK.filter(j => j.removed);
-    pane.innerHTML = '<div class="summary">The Recycle Bin holds<div class="big">' + fmt(binNode.s) + '</div>' + fmt(DATA.bin) + ' was already there before you started.</div>' +
+    pane.innerHTML = '<div class="summary">The ' + BINN + ' holds<div class="big">' + fmt(binNode.s) + '</div>' + fmt(DATA.bin) + ' was already there before you started.</div>' +
       (gone.length ? gone.map(j => row({ attr: ' data-j="' + j.id + '"', name: j.name, nameHtml: esc(j.name), size: fmt(j.s), go: '↺', sub: 'Restore to ' + j.dir, title: j.p })).join('') : '<div class="empty">Nothing demolished yet. Marked junk ends up here, and you can bring any of it back.</div>') +
-      '<div class="note">Space only comes back once you empty the Recycle Bin in Windows. Disk City never empties it for you.</div>';
+      '<div class="note">Space only comes back once you empty the ' + BINN + (MAC ? '' : ' in Windows') + '. Disk City never empties it for you.</div>';
     pane.querySelectorAll('[data-j]').forEach(r => r.onclick = async () => {
       const j = JUNK[+r.dataset.j];
       if (NATIVE) {
         try {
           const n = await APP.restore([{ p: j.p, since: j.at || 0 }]);
-          if (!n) { toast('Couldn’t find ' + j.name + ' in the Recycle Bin. It may have been emptied.'); return; }
+          if (!n) { toast('Couldn’t find ' + j.name + ' in the ' + BINN + '. It may have been emptied.'); return; }
         } catch (e) { toast('Couldn’t restore ' + j.name + ': ' + e); return; }
       }
       applyRemove(j, -1); buildCity(); renderWorld(); renderPane(); renderMoney(); toast('Restored ' + j.name + ' · ' + fmt(j.s));
@@ -626,16 +635,16 @@ function renderInfo() {
   el.innerHTML = '<div class="pt"><canvas id="ptc" width="112" height="84" aria-hidden="true"></canvas><div><div class="nm">' + esc(n.n) + '</div><div class="pt-k">' + (n.f ? 'Single file' : n.pseudo ? 'Group' : 'Folder') + ' · ' + fmt(n.s) + '</div></div></div>' +
     '<div class="kv"><span>Kind</span><span>' + (n.f ? 'File' : n.pseudo ? 'Group' : 'Folder') + '</span></div>' +
     '<div class="kv"><span>Size</span><span>' + fmt(n.s) + '</span></div>' +
-    (par ? '<div class="kv"><span>Share of ' + esc(par.n.length > 12 ? par.n.slice(0, 11) + '…' : par.n) + '</span><span>' + share + '%</span></div>' : '') +
+    (par ? '<div class="kv"><span>Share of ' + esc((p => p.length > 12 ? p.slice(0, 11) + '…' : p)(par === ROOT ? rootLabel() : par.n)) + '</span><span>' + share + '%</span></div>' : '') +
     (n.k ? '<div class="kv"><span>Files</span><span>' + n.k.toLocaleString() + '</span></div>' : '') +
     (n.m ? '<div class="kv"><span>Changed</span><span>' + esc(n.m) + '</span></div>' : '') +
     (n.members ? '<div class="path">Includes ' + esc(n.members.slice(0, 6).map(m => m.n).join(', ')) + (n.members.length > 6 ? ' and ' + (n.members.length - 6) + ' more' : '') + '</div>' : '') +
     (!n.pseudo ? '<div class="path">' + esc(n.path) + '</div>' : '') +
-    (isProt(n.path) ? '<div class="lockd">Protected. Windows needs this, so Disk City won\'t touch it.</div>' : junkS ? '<div class="warn">' + fmt(junkS) + ' of junk inside. See Cleanup.</div>' : '') +
-    '<div class="btns">' + (enter ? '<button class="pbtn" id="goIn">GO INSIDE</button>' : '') + (!n.pseudo ? '<button class="pbtn" id="cp">COPY PATH</button>' : '') + (NATIVE && !n.pseudo ? '<button class="pbtn" id="rv">SHOW IN EXPLORER</button>' : '') + '</div>';
+    (isProt(n.path) ? '<div class="lockd">Protected. ' + OSN + ' needs this, so Disk City won\'t touch it.</div>' : junkS ? '<div class="warn">' + fmt(junkS) + ' of junk inside. See Cleanup.</div>' : '') +
+    '<div class="btns">' + (enter ? '<button class="pbtn" id="goIn">GO INSIDE</button>' : '') + (!n.pseudo ? '<button class="pbtn" id="cp">COPY PATH</button>' : '') + (NATIVE && !n.pseudo ? '<button class="pbtn" id="rv">SHOW IN ' + FM.toUpperCase() + '</button>' : '') + '</div>';
   drawPortrait($('ptc'), t);
   if (enter) $('goIn').onclick = () => setCur(n);
-  if (NATIVE && !n.pseudo) $('rv').onclick = () => APP.reveal(n.path).catch(e => toast('Couldn’t open Explorer: ' + e));
+  if (NATIVE && !n.pseudo) $('rv').onclick = () => APP.reveal(n.path).catch(e => toast('Couldn’t open ' + FM + ': ' + e));
   if (!n.pseudo) $('cp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(n.path).then(() => toast('Copied ' + n.path), () => toast(n.path)); };
 }
 /* A framed close-up of the selected block, drawn with the same pixel code as the map. */
@@ -655,7 +664,7 @@ function drawPortrait(cnv, t) {
 function renderMoney() {
   const used = DRIVE.total - DRIVE.free;
   const res = (ic, label, val) => '<span class="res" title="' + label + '"><i class="ic ic-' + ic + '"></i><small>' + label + '</small><b>' + val + '</b></span>';
-  $('money').innerHTML = res('free', 'FREE', fmt(DRIVE.free)) + res('used', 'USED', fmt(used)) + res('bin', 'RECYCLE BIN', fmt(binNode.s)) + res('files', 'FILES', DATA.files.toLocaleString()) + '<span class="m-note">Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' : ' · browser preview') + '</span>';
+  $('money').innerHTML = res('free', 'FREE', fmt(DRIVE.free)) + res('used', 'USED', fmt(used)) + res('bin', BINN.toUpperCase(), fmt(binNode.s)) + res('files', 'FILES', DATA.files.toLocaleString()) + '<span class="m-note">Scanned ' + esc(DATA.at) + ' in ' + DATA.secs + 's' + (NATIVE ? ' <button class="pbtn" id="rescan">RESCAN</button>' : ' · browser preview') + '</span>';
   if (NATIVE) $('rescan').onclick = () => APP.rescan();
 }
 
@@ -682,8 +691,8 @@ async function demolish() {
   // One question before anything is removed, every time.
   const sum = sel.reduce((a, j) => a + j.s, 0);
   const list = sel.slice(0, 6).map(j => '<li>' + esc(j.name) + ' <span>' + fmt(j.s) + '</span></li>').join('') + (sel.length > 6 ? '<li>and ' + (sel.length - 6) + ' more</li>' : '');
-  const yes = await ask('ARE YOU SURE?', '<p>Move ' + sel.length + (sel.length === 1 ? ' item' : ' items') + ', <b>' + fmt(sum) + '</b>, to the Recycle Bin?</p><ul class="mdl-l">' + list + '</ul>' +
-    (NATIVE ? '<p>Temp and cache folders stay, and only what’s inside them moves. Files in use are skipped. You can bring everything back from BIN or from the Recycle Bin in Windows.</p>'
+  const yes = await ask('ARE YOU SURE?', '<p>Move ' + sel.length + (sel.length === 1 ? ' item' : ' items') + ', <b>' + fmt(sum) + '</b>, to the ' + BINN + '?</p><ul class="mdl-l">' + list + '</ul>' +
+    (NATIVE ? '<p>Temp and cache folders stay, and only what’s inside them moves. Files in use are skipped. ' + (MAC ? 'You can bring everything back with Put Back in the Trash in Finder.' : 'You can bring everything back from BIN or from the Recycle Bin in Windows.') + '</p>'
       : '<p>This is the browser preview, so nothing on your disk will change.</p>'), 'YES, MOVE TO BIN');
   if (!yes) return;
   if (NATIVE) {
@@ -701,9 +710,9 @@ async function demolish() {
   const lots = new Map();
   city.dists.forEach(d => d.lots.forEach(l => { const s = l.junk.filter(j => j.sel).reduce((a, j) => a + j.s, 0); if (s > 0) lots.set(l, Math.min(0.92, s / Math.max(l.node.s, s))); }));
   const total = sel.reduce((a, j) => a + j.s, 0);
-  const finish = () => { if (total >= 10240 && window.lifeFireworks) lifeFireworks(); sel.forEach(j => applyRemove(j, 1)); sinkJob = null; buildCity(); renderWorld(); renderPane(); renderMoney(); renderInfo(); toast(fmt(total) + ' moved to the Recycle Bin' + note); };
+  const finish = () => { if (total >= 10240 && window.lifeFireworks) lifeFireworks(); sel.forEach(j => applyRemove(j, 1)); sinkJob = null; buildCity(); renderWorld(); renderPane(); renderMoney(); renderInfo(); toast(fmt(total) + ' moved to the ' + BINN + note); };
   if (!lots.size) { // small junk with no marked building in view: aim at the block or district that holds it
-    const under = (a, b) => b.toLowerCase() === a.toLowerCase() || b.toLowerCase().startsWith(a.toLowerCase().replace(/\\$/, '') + '\\');
+    const under = (a, b) => inside(b.toLowerCase(), a.toLowerCase());
     sel.forEach(j => {
       let hit = null;
       city.dists.forEach(d => d.lots.forEach(l => { if (!hit && l.node.path && under(l.node.path, j.p)) hit = l; }));

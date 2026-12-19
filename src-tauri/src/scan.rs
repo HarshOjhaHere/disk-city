@@ -1,4 +1,4 @@
-//! Read-only drive scanner. Walks folders in parallel and returns the same JSON shape
+//! Read-only drive scanner for Windows and macOS. Walks folders in parallel and returns the JSON shape
 //! the viewer reads (window.DISK): folder tree pruned to what matters, junk, old installers, big files.
 //! It never changes, moves or deletes anything.
 
@@ -6,25 +6,32 @@ use rayon::prelude::*;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 const MB: u64 = 1_048_576;
-const REPARSE_POINT: u32 = 0x400;
 const CACHE: &[&str] = &[
-    "cache", "cache_data", "code cache", "gpucache", "cache2", "shadercache", "dxcache",
+    "cache", "caches", "cache_data", "code cache", "gpucache", "cache2", "shadercache", "dxcache",
     "grshadercache", "crashdumps", "inetcache", "d3dscache", "nv_cache",
 ];
-const DEV_JUNK: &[&str] = &["node_modules", "__pycache__", ".venv", ".gradle"];
-const INSTALLER_EXT: &[&str] = &["exe", "msi", "iso", "zip", "rar", "7z"];
+const DEV_JUNK: &[&str] = &["node_modules", "__pycache__", ".venv", ".gradle", "deriveddata"];
+const INSTALLER_EXT: &[&str] = &["exe", "msi", "iso", "zip", "rar", "7z", "dmg", "pkg"];
+
+#[cfg(windows)]
+pub const OS: &str = "windows";
+#[cfg(target_os = "macos")]
+pub const OS: &str = "mac";
+#[cfg(all(unix, not(target_os = "macos")))]
+pub const OS: &str = "linux";
 
 #[derive(Serialize, Clone)]
 pub struct Drive {
-    n: String,
+    pub n: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
     total: f64,
     free: f64,
 }
@@ -56,8 +63,14 @@ struct Ctx {
     installers: Mutex<Vec<Item>>,
     downloads: String,
     user_temp: String,
-    win_temp: String,
-    windir: String,
+    sys_temp: String,
+    /// Junk is never offered under these (the OS's own folders).
+    no_junk: Vec<String>,
+    /// Never walked into: other volumes and system mirrors.
+    skip: Vec<String>,
+    bin_path: String,
+    #[allow(dead_code)]
+    root_dev: Option<u64>,
     month_ago: u64,
 }
 
@@ -67,6 +80,22 @@ pub fn mb(b: u64) -> f64 {
 
 fn secs(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn lower(p: &Path) -> String {
+    let s = p.to_string_lossy().to_lowercase();
+    if s.len() > 1 { s.trim_end_matches(MAIN_SEPARATOR).to_string() } else { s }
+}
+
+/// True when `low` is inside folder `dir` (both lowercase).
+fn under(low: &str, dir: &str) -> bool {
+    let d = dir.trim_end_matches(MAIN_SEPARATOR);
+    low.len() > d.len() && low.starts_with(d) && low[d.len()..].starts_with(MAIN_SEPARATOR)
+}
+
+fn home_dir() -> PathBuf {
+    let v = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    PathBuf::from(std::env::var(v).unwrap_or_default())
 }
 
 /// Unix seconds to YYYY-MM-DD (UTC; the viewer only shows the day).
@@ -86,6 +115,9 @@ fn day(t: u64) -> String {
     format!("{:04}-{:02}-{:02}", y, m, d)
 }
 
+/* ---------------- Windows ---------------- */
+
+#[cfg(windows)]
 fn now_local() -> String {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -94,13 +126,11 @@ fn now_local() -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute)
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-
 /// Fixed, removable and RAM drives that report a size. Network and CD drives are left out.
+#[cfg(windows)]
 pub fn drives() -> Vec<Drive> {
     use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
     let mask = unsafe { GetLogicalDrives() };
     let mut out = Vec::new();
     for i in 0..26u32 {
@@ -118,12 +148,13 @@ pub fn drives() -> Vec<Drive> {
         if ok == 0 || total == 0 {
             continue;
         }
-        out.push(Drive { n: format!("{}:", letter), total: mb(total), free: mb(free) });
+        out.push(Drive { n: format!("{}:", letter), label: String::new(), total: mb(total), free: mb(free) });
     }
     out
 }
 
 /// "C:" -> "C:\" after checking it is a real drive on this PC.
+#[cfg(windows)]
 pub fn drive_root(drive: &str) -> Result<PathBuf, String> {
     let d = drive.trim().trim_end_matches('\\').to_uppercase();
     let b = d.as_bytes();
@@ -136,19 +167,138 @@ pub fn drive_root(drive: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(format!("{}\\", d)))
 }
 
+#[cfg(windows)]
+fn skip_entry(_ctx: &Ctx, md: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    md.file_attributes() & REPARSE_POINT != 0 // junctions, symlinks, cloud placeholders
+}
+
+#[cfg(windows)]
+fn disk_size(md: &fs::Metadata) -> u64 {
+    md.len()
+}
+
+/* ---------------- macOS (and other Unix) ---------------- */
+
+#[cfg(unix)]
+fn now_local() -> String {
+    let t = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&t, &mut tm) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+}
+
+/// (total, free, is a local disk)
+#[cfg(unix)]
+fn space(p: &Path) -> Option<(u64, u64, bool)> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = CString::new(p.as_os_str().as_bytes()).ok()?;
+    #[cfg(target_os = "macos")]
+    {
+        let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(c.as_ptr(), &mut s) } != 0 {
+            return None;
+        }
+        let bs = s.f_bsize as u64;
+        let local = (s.f_flags as u64) & (libc::MNT_LOCAL as u64) != 0;
+        Some((s.f_blocks as u64 * bs, s.f_bavail as u64 * bs, local))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
+            return None;
+        }
+        let bs = s.f_frsize as u64;
+        Some((s.f_blocks as u64 * bs, s.f_bavail as u64 * bs, true))
+    }
+}
+
+#[cfg(unix)]
+fn dev_of(p: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(p).ok().map(|m| m.dev() as u64)
+}
+
+/// The startup disk plus local volumes mounted under /Volumes. Network shares are left out.
+#[cfg(unix)]
+pub fn drives() -> Vec<Drive> {
+    let mut cands: Vec<(PathBuf, String)> = vec![(PathBuf::from("/"), if cfg!(target_os = "macos") { "Macintosh HD".into() } else { "System disk".into() })];
+    if cfg!(target_os = "macos") {
+        let parent = dev_of(Path::new("/Volumes"));
+        if let Ok(rd) = fs::read_dir("/Volumes") {
+            for e in rd.flatten() {
+                if e.file_type().map(|t| t.is_symlink()).unwrap_or(true) {
+                    continue; // "Macintosh HD" is a link back to /
+                }
+                let p = e.path();
+                if dev_of(&p).is_none() || dev_of(&p) == parent {
+                    continue; // not a mount point
+                }
+                cands.push((p, e.file_name().to_string_lossy().into_owned()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (p, label) in cands {
+        if let Some((total, free, local)) = space(&p) {
+            if total == 0 || !local {
+                continue;
+            }
+            out.push(Drive { n: p.to_string_lossy().into_owned(), label, total: mb(total), free: mb(free) });
+        }
+    }
+    out
+}
+
+/// "/" or "/Volumes/Name", after checking it is a disk on this Mac.
+#[cfg(unix)]
+pub fn drive_root(drive: &str) -> Result<PathBuf, String> {
+    if !drives().iter().any(|x| x.n == drive) {
+        return Err(format!("{} isn't available.", drive));
+    }
+    Ok(PathBuf::from(drive))
+}
+
+#[cfg(unix)]
+fn skip_entry(ctx: &Ctx, md: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if md.file_type().is_symlink() {
+        return true; // never follow links
+    }
+    match ctx.root_dev {
+        Some(d) if md.is_dir() => md.dev() as u64 != d, // stay on the disk being scanned
+        _ => false,
+    }
+}
+
+/// Space actually used on disk: sparse files and iCloud placeholders count for what they take.
+#[cfg(unix)]
+fn disk_size(md: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    md.blocks() * 512
+}
+
+/* ---------------- shared ---------------- */
+
 fn used_bytes(root: &Path) -> u64 {
-    let d = root.to_string_lossy().trim_end_matches('\\').to_uppercase();
+    let d = root.to_string_lossy().trim_end_matches('\\').to_string();
     drives()
         .into_iter()
-        .find(|x| x.n == d)
+        .find(|x| x.n.eq_ignore_ascii_case(&d))
         .map(|x| ((x.total - x.free) * MB as f64) as u64)
         .unwrap_or(0)
 }
 
 fn junk_cat(ctx: &Ctx, name: &str, full: &Path, parent: &Path) -> Option<&'static str> {
-    let low = full.to_string_lossy().to_lowercase();
+    let low = lower(full);
     let n = name.to_lowercase();
-    if low.starts_with(&format!("{}\\", ctx.windir)) && low != ctx.win_temp {
+    if low == ctx.user_temp || (!ctx.sys_temp.is_empty() && low == ctx.sys_temp) {
+        return Some("Temp files");
+    }
+    if ctx.no_junk.iter().any(|d| low == *d || under(&low, d)) {
         return None;
     }
     if DEV_JUNK.contains(&n.as_str()) {
@@ -156,9 +306,6 @@ fn junk_cat(ctx: &Ctx, name: &str, full: &Path, parent: &Path) -> Option<&'stati
     }
     if n == "target" && parent.join("Cargo.toml").exists() {
         return Some("Developer junk");
-    }
-    if low == ctx.user_temp || low == ctx.win_temp {
-        return Some("Temp files");
     }
     if CACHE.contains(&n.as_str()) {
         return Some("Caches");
@@ -183,23 +330,26 @@ fn scan_dir(ctx: &Ctx, path: &Path, name: String, depth: u32, in_junk: bool) -> 
             return node;
         }
     };
-    let in_downloads = path.to_string_lossy().to_lowercase().starts_with(&ctx.downloads);
+    let in_downloads = under(&lower(path), &ctx.downloads) || lower(path) == ctx.downloads;
     let mut dirs = Vec::new();
     for e in rd.flatten() {
-        // On Windows a DirEntry's metadata comes from the directory listing and does not follow links.
+        // A DirEntry's metadata does not follow links on either platform.
         let md = match e.metadata() {
             Ok(m) => m,
             Err(_) => continue,
         };
-        if md.file_attributes() & REPARSE_POINT != 0 {
-            continue; // junctions, symlinks, cloud placeholders: never walk into or count them
+        if skip_entry(ctx, &md) {
+            continue;
         }
         let fname = e.file_name().to_string_lossy().into_owned();
         if md.is_dir() {
-            dirs.push((e.path(), fname));
+            let p = e.path();
+            if !ctx.skip.contains(&lower(&p)) {
+                dirs.push((p, fname));
+            }
             continue;
         }
-        let size = md.len();
+        let size = disk_size(&md);
         node.s += size;
         node.k += 1;
         ctx.files.fetch_add(1, Relaxed);
@@ -231,11 +381,11 @@ fn scan_dir(ctx: &Ctx, path: &Path, name: String, depth: u32, in_junk: bool) -> 
         node.k += ch.k;
         if let Some(c) = cat {
             if ch.s > 20 * MB {
-                let p = p.to_string_lossy().into_owned();
-                ctx.junk.lock().unwrap().push(Item { p, s: ch.s, m: ch.m.clone(), cat: Some(c) });
+                let ps = p.to_string_lossy().into_owned();
+                ctx.junk.lock().unwrap().push(Item { p: ps, s: ch.s, m: ch.m.clone(), cat: Some(c) });
             }
         }
-        if depth == 0 && ch.n.eq_ignore_ascii_case("$recycle.bin") {
+        if lower(&p) == ctx.bin_path {
             ctx.bin.store(ch.s, Relaxed);
         }
         node.c.push(ch);
@@ -281,8 +431,30 @@ fn items(mut v: Vec<Item>, limit: usize) -> Value {
 
 pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
     let t0 = Instant::now();
-    let home = std::env::var("USERPROFILE").unwrap_or_default().to_lowercase();
-    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()).to_lowercase();
+    let home = home_dir();
+    let temp = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let label = {
+        let s = root.to_string_lossy().to_string();
+        if s.len() > 1 { s.trim_end_matches(MAIN_SEPARATOR).to_string() } else { s }
+    };
+
+    #[cfg(windows)]
+    let (sys_temp, no_junk, skip, bin_path, root_dev) = {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()).to_lowercase();
+        (format!("{}\\temp", windir), vec![windir], Vec::<String>::new(), lower(&root.join("$Recycle.Bin")), None)
+    };
+    #[cfg(unix)]
+    let (sys_temp, no_junk, skip, bin_path, root_dev) = {
+        let sys: Vec<String> = ["/system", "/library", "/private", "/usr", "/bin", "/sbin", "/applications", "/opt", "/cores"].iter().map(|s| s.to_string()).collect();
+        let skip: Vec<String> = if label == "/" {
+            ["/system/volumes", "/volumes", "/dev", "/net", "/home", "/automount"].iter().map(|s| s.to_string()).collect()
+        } else {
+            Vec::new()
+        };
+        let rd = if label == "/" { None } else { dev_of(root) };
+        (String::new(), sys, skip, lower(&home.join(".Trash")), rd)
+    };
+
     let ctx = Ctx {
         files: AtomicU64::new(0),
         bytes: AtomicU64::new(0),
@@ -292,13 +464,15 @@ pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
         junk: Mutex::new(Vec::new()),
         big: Mutex::new(Vec::new()),
         installers: Mutex::new(Vec::new()),
-        downloads: format!("{}\\downloads", home),
-        user_temp: std::env::temp_dir().to_string_lossy().trim_end_matches('\\').to_lowercase(),
-        win_temp: format!("{}\\temp", windir),
-        windir,
+        downloads: lower(&home.join("Downloads")),
+        user_temp: lower(&temp),
+        sys_temp,
+        no_junk,
+        skip,
+        bin_path,
+        root_dev,
         month_ago: secs(SystemTime::now()).saturating_sub(30 * 86400),
     };
-    let label = root.to_string_lossy().trim_end_matches('\\').to_string();
     let used = used_bytes(root);
     let done = AtomicBool::new(false);
     let tree = std::thread::scope(|s| {
@@ -323,6 +497,8 @@ pub fn scan(root: &Path, app: &AppHandle) -> Result<String, String> {
         "unreadable": ctx.unreadable.load(Relaxed),
         "bin": mb(ctx.bin.load(Relaxed)),
         "root": label,
+        "os": OS,
+        "sep": MAIN_SEPARATOR.to_string(),
         "drives": drives(),
         "junk": items(ctx.junk.into_inner().unwrap(), 60),
         "installers": items(ctx.installers.into_inner().unwrap(), 30),
@@ -346,5 +522,16 @@ mod tests {
     fn mb_rounds() {
         assert_eq!(mb(MB), 1.0);
         assert_eq!(mb(MB + MB / 2), 1.5);
+    }
+    #[test]
+    fn under_works() {
+        let s = MAIN_SEPARATOR;
+        assert!(under(&format!("{s}a{s}b"), &format!("{s}a")));
+        assert!(!under(&format!("{s}ab"), &format!("{s}a")));
+        assert!(!under(&format!("{s}a"), &format!("{s}a")));
+    }
+    #[test]
+    fn finds_drives() {
+        assert!(!drives().is_empty());
     }
 }
