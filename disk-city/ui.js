@@ -188,6 +188,35 @@
   });
 
   window.uiRails = rails;
+  /* ---------- updates: the app updates itself from GitHub releases, no downloads by hand ---------- */
+  if (window.APP && APP.native) {
+    let found = null, busy = false;
+    APP.version().then(v => { window.APP_VER = 'v' + v; const n = document.getElementById('verNote'); if (n) n.textContent = 'Disk City v' + v + ' · checks for a new version when it starts.'; }).catch(() => { });
+    document.getElementById('custBtn').insertAdjacentHTML('beforebegin', '<button class="pbtn cbtn upd" id="updBtn" hidden></button>');
+    const ub = document.getElementById('updBtn');
+    window.checkUpdate = async loud => {
+      if (busy) return;
+      try {
+        found = await APP.checkUpdate();
+        if (found) { ub.hidden = false; ub.innerHTML = '⬆ <span>UPDATE ' + esc(found.version) + '</span>'; ub.title = 'Disk City ' + found.version + ' is out · click to update'; if (loud) install(); }
+        else if (loud) toast('You have the newest version');
+      } catch (e) { if (loud) toast('Could not check for updates · ' + String(e).slice(0, 80)); }
+    };
+    async function install() {
+      if (!found || busy) return;
+      const notes = found.notes ? '<p class="mb2">' + esc(found.notes).slice(0, 400).replace(/\n/g, '<br>') + '</p>' : '';
+      if (!await ask('UPDATE TO ' + found.version + '?', '<p>You have ' + esc(found.current) + '. Disk City will download the new version, install it and restart. Your settings stay.</p>' + notes, 'UPDATE NOW')) return;
+      busy = true; ub.disabled = true; ub.innerHTML = '⬆ <span>DOWNLOADING…</span>';
+      const stop = await APP.onUpdateProgress(([got, total]) => { ub.innerHTML = '⬆ <span>' + (total ? Math.round(got / total * 100) + '%' : fmt(got / 1048576)) + '</span>'; });
+      try { await APP.installUpdate(); }
+      catch (e) { toast('The update did not install · ' + String(e).slice(0, 80)); ub.disabled = false; ub.innerHTML = '⬆ <span>UPDATE ' + esc(found.version) + '</span>'; }
+      finally { busy = false; stop(); }
+    }
+    ub.onclick = install;
+    setTimeout(() => checkUpdate(false), 4000);
+    setInterval(() => checkUpdate(false), 6 * 3600 * 1000);
+  }
+
   window.uiReset = () => { Object.assign(U, { lw: 300, rw: 250, lc: false, rc: false, bc: false, fold: {}, float: null }); force.l = force.r = force.b = force.d = false; apply(); };
   apply();
 })();

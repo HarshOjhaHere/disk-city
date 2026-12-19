@@ -23,6 +23,10 @@
     reveal: path => invoke('reveal', { path }),
     apps: () => invoke('list_apps'),
     uninstall: id => invoke('uninstall_app', { id }),
+    checkUpdate: () => invoke('check_update'),
+    installUpdate: () => invoke('install_update'),
+    version: () => invoke('app_version'),
+    onUpdateProgress: fn => T.event.listen('update-progress', e => fn(e.payload)),
     switchDrive: d => { localStorage.setItem('drive', d); location.reload(); },
     rescan: () => { sessionStorage.setItem('rescan', '1'); location.reload(); },
   };

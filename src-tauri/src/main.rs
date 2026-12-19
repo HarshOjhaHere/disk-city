@@ -1,6 +1,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
 mod apps;
 mod safety;
 mod scan;
@@ -208,6 +209,7 @@ fn reveal(path: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             list_drives,
             load_cache,
@@ -216,7 +218,10 @@ fn main() {
             restore_paths,
             reveal,
             list_apps,
-            uninstall_app
+            uninstall_app,
+            update::check_update,
+            update::install_update,
+            update::app_version
         ])
         .run(tauri::generate_context!())
         .expect("Disk City failed to start");

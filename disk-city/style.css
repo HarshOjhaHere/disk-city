@@ -346,3 +346,8 @@ html.lfloat .listbox>.grip{display:block;position:absolute;right:0;bottom:0;widt
 html.lfloat .side>.lhint{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:14px 12px;color:var(--muted);font-size:var(--ts);line-height:1.5}
 html.lfloat .side>.lhint p{margin:0}
 @media (max-width:760px){.money .m-note{display:none}}
+.pbtn.upd{background:var(--green);color:var(--green-ink);animation:updp 1.6s steps(2) infinite}
+.pbtn.upd[disabled]{animation:none;opacity:.85}
+@keyframes updp{50%{box-shadow:0 0 0 3px var(--green)}}
+@media (prefers-reduced-motion:reduce){.pbtn.upd{animation:none}}
+@media (max-width:980px){.pbtn.upd span{display:none}}

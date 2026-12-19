@@ -106,7 +106,7 @@
       tog('islands', 'Split into islands', 'Each folder becomes its own island with water between, easier to tell apart.') +
       tog('blast', 'Nuclear demolish', 'The plane bombs what you remove. Off: buildings just sink.') +
       tog('reduce', 'Reduce motion', 'Calmer map: no bombs, fireworks, whale or wave. Reloads the city.') +
-      '</section><section><h3>Layout</h3><p class="cust-note">Drag a panel edge to resize it. « and » fold panels to icons, ▾ folds a section. Keys: [ ] \\ and M for map only.</p><button class="pbtn" data-relayout="1">Reset panel layout</button></section><p class="cust-note">Saved on this computer only.</p></div></div>';
+      '</section><section><h3>Layout</h3><p class="cust-note">Drag a panel edge to resize it. « and » fold panels to icons, ▾ folds a section. Keys: [ ] \\ and M for map only.</p><button class="pbtn" data-relayout="1">Reset panel layout</button></section>' + (window.APP && APP.native ? '<section><h3>Updates</h3><p class="cust-note" id="verNote">Disk City ' + (window.APP_VER || '') + ' · checks for a new version when it starts.</p><button class="pbtn" data-chkupd="1">Check for updates</button></section>' : '') + '<p class="cust-note">Saved on this computer only.</p></div></div>';
   }
   function openPanel() {
     let m = document.getElementById('cust'); if (m) m.remove();
@@ -119,6 +119,7 @@
       const th = e.target.closest('.th[data-theme]'); if (th) { cfg.theme = th.dataset.theme; save(); apply(); return reopen(); }
       const sg = e.target.closest('[data-k]'); if (sg) { cfg[sg.dataset.k] = sg.dataset.v; save(); if (sg.dataset.k === 'plane' && window.setPlaneMode) setPlaneMode(sg.dataset.v); apply(); return reopen(); }
       if (e.target.closest('[data-relayout]') && window.uiReset) { uiReset(); return reopen(); }
+      if (e.target.closest('[data-chkupd]') && window.checkUpdate) { checkUpdate(true); return; }
       if (e.target.closest('[data-reset]')) { cfg.accent = ''; cfg.water = ''; save(); apply(); return reopen(); }
     });
     m.addEventListener('input', e => { const c = e.target.dataset.c; if (c) { cfg[c] = e.target.value; save(); apply(); } });

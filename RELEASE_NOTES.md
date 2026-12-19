@@ -1,28 +1,18 @@
-Disk City now runs on **Mac** as well as Windows. It shows your drive as a pixel-art city: big folders become big districts, huge files become glass towers, and junk blinks so you can clear it.
+# Disk City 0.3.0
 
-## Download
+**Updates itself from now on.** When a new version is out, an UPDATE button shows up at the top of the
+window. Click it and Disk City downloads the new version, checks it is genuine, installs it and restarts.
+You can also check by hand under Customize → Updates. (This is the last time you need to download by hand.)
 
-| | File | |
-|---|---|---|
-| **Mac** (Apple silicon and Intel, macOS 11+) | `DiskCity_0.2.0_mac_universal.dmg` | Open it and drag Disk City to Applications |
-| **Windows** (10 and 11, 64-bit) | `DiskCity_0.2.0_x64-setup.exe` | Installs for your user only, no admin rights needed |
+New in this version:
 
-## First launch: the apps aren't signed yet
+- **Apps tab**: every installed app, biggest first, with a one-click uninstall (it always asks first).
+- **Islands around the city**: a working volcano, a pirate ship, a fishing village, a windmill, a castle,
+  a waterfall, a balloon meadow and more. Hover one for its name; click the volcano or the ship.
+- **Adjustable layout**: drag the panel edges, fold panels to icons, fold any section, or go map only (M).
+- **The list can be its own window**: pop it out from its header, drag it anywhere, resize it from its corner.
+- **Small windows work**: panels fold and the bars compact on their own, so every tab stays in reach.
+- **Plane modes**: circle, follow cursor, figure eight, grand tour, wander, air show (P).
 
-- **Mac:** macOS will say it can't check the app for malware. Right-click Disk City in Applications, choose **Open**, then **Open** again. On newer macOS versions, go to **System Settings › Privacy & Security** and click **Open Anyway**.
-- **Windows:** SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
-
-## New in 0.2.0
-
-- **Mac support:** your startup disk and external drives, with junk found in `~/Library/Caches`, temp folders, Xcode DerivedData, `node_modules` and old `.dmg` and `.pkg` files in Downloads.
-  - Junk goes to the Trash through Finder, so **Put Back** still works.
-  - macOS system folders, your Library and your main folders can never be removed.
-  - For a complete picture, give Disk City **Full Disk Access** in System Settings › Privacy & Security. Without it, macOS hides some folders.
-- **Islands on real ground:** beaches, cliffs, grass and trees.
-- **Rail line:** it now runs from a hillside tunnel to a station.
-- **Colors in every theme:** each folder and file keeps its own color.
-- **New look:** carved panels, a resource bar, icon tiles and a portrait of what you select.
-- **Clearer text** and a Customize panel with 5 themes, colors, text size and island mode.
-- **One "Are you sure?"** before anything is removed.
-
-Disk City only reads your drive while it scans. Nothing leaves your computer.
+Downloads: `DiskCity_0.3.0_mac_universal.dmg` for Mac (Apple silicon and Intel), `DiskCity_0.3.0_x64-setup.exe` for Windows.
+On Mac the first launch needs right-click → Open, because the app isn't notarized by Apple.
