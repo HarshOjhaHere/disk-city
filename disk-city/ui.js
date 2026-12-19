@@ -188,33 +188,39 @@
   });
 
   window.uiRails = rails;
-  /* ---------- updates: the app updates itself from GitHub releases, no downloads by hand ---------- */
-  if (window.APP && APP.native) {
-    let found = null, busy = false;
-    APP.version().then(v => { window.APP_VER = 'v' + v; const n = document.getElementById('verNote'); if (n) n.textContent = 'Disk City v' + v + ' · checks for a new version when it starts.'; }).catch(() => { });
-    document.getElementById('custBtn').insertAdjacentHTML('beforebegin', '<button class="pbtn cbtn upd" id="updBtn" hidden></button>');
-    const ub = document.getElementById('updBtn');
+  /* ---------- updates: a button in the top bar; the app updates itself from GitHub releases ---------- */
+  {
+    const NATIVE = !!(window.APP && APP.native);
+    let found = null, busy = false, ver = '';
+    document.querySelector('.plane-w').insertAdjacentHTML('beforebegin', '<button class="pbtn cbtn updb" id="updBtn">' + ic('upd') + '<span>UPDATES</span></button>');
+    const ub = document.getElementById('updBtn'), lbl = t => { ub.querySelector('span').textContent = t; };
+    const idle = () => { ub.classList.remove('upd'); ub.disabled = false; lbl('UPDATES'); ub.title = 'Check for a new version' + (ver ? ' · you have v' + ver : ''); };
+    const ready = () => { ub.classList.add('upd'); ub.disabled = false; lbl('UPDATE ' + found.version); ub.title = 'Disk City ' + found.version + ' is out · click to update (you have v' + ver + ')'; };
+    if (NATIVE) APP.version().then(v => { ver = v; window.APP_VER = 'v' + v; if (!found) idle(); }).catch(() => { });
     window.checkUpdate = async loud => {
       if (busy) return;
+      if (!NATIVE) { if (loud) toast('Updates work in the desktop app'); return; }
+      busy = true; if (loud) { ub.disabled = true; lbl('CHECKING…'); }
       try {
         found = await APP.checkUpdate();
-        if (found) { ub.hidden = false; ub.innerHTML = '⬆ <span>UPDATE ' + esc(found.version) + '</span>'; ub.title = 'Disk City ' + found.version + ' is out · click to update'; if (loud) install(); }
-        else if (loud) toast('You have the newest version');
-      } catch (e) { if (loud) toast('Could not check for updates · ' + String(e).slice(0, 80)); }
+        if (found) { ready(); if (window.SFX) SFX.chime(); } else { idle(); if (loud) toast('You have the newest version · v' + ver); }
+      } catch (e) { idle(); if (loud) toast("Couldn't reach the update server · try again later"); }
+      busy = false;
+      if (loud && found) install();
     };
     async function install() {
       if (!found || busy) return;
       const notes = found.notes ? '<p class="mb2">' + esc(found.notes).slice(0, 400).replace(/\n/g, '<br>') + '</p>' : '';
       if (!await ask('UPDATE TO ' + found.version + '?', '<p>You have ' + esc(found.current) + '. Disk City will download the new version, install it and restart. Your settings stay.</p>' + notes, 'UPDATE NOW')) return;
-      busy = true; ub.disabled = true; ub.innerHTML = '⬆ <span>DOWNLOADING…</span>';
-      const stop = await APP.onUpdateProgress(([got, total]) => { ub.innerHTML = '⬆ <span>' + (total ? Math.round(got / total * 100) + '%' : fmt(got / 1048576)) + '</span>'; });
+      busy = true; ub.disabled = true; lbl('DOWNLOADING…');
+      const stop = await APP.onUpdateProgress(([got, total]) => lbl(total ? Math.round(got / total * 100) + '%' : fmt(got / 1048576)));
       try { await APP.installUpdate(); }
-      catch (e) { toast('The update did not install · ' + String(e).slice(0, 80)); ub.disabled = false; ub.innerHTML = '⬆ <span>UPDATE ' + esc(found.version) + '</span>'; }
+      catch (e) { toast('The update did not install · ' + String(e).slice(0, 80)); ready(); }
       finally { busy = false; stop(); }
     }
-    ub.onclick = install;
-    setTimeout(() => checkUpdate(false), 4000);
-    setInterval(() => checkUpdate(false), 6 * 3600 * 1000);
+    ub.onclick = () => found ? install() : checkUpdate(true);
+    idle();
+    if (NATIVE) { setTimeout(() => checkUpdate(false), 4000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }
   }
 
   window.uiReset = () => { Object.assign(U, { lw: 300, rw: 250, lc: false, rc: false, bc: false, fold: {}, float: null }); force.l = force.r = force.b = force.d = false; apply(); };

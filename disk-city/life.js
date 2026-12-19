@@ -283,6 +283,7 @@
   function boom(x, y, big) {
     B.blasts.push({ x, y, f: 0, big, dur: big ? 230 : 120 });
     B.rings.push({ x, y, r: 2, max: big ? 74 : 34 });
+    if (window.SFX) SFX.boom(big);
     B.flash = Math.max(B.flash, big ? 1 : .4); B.shake = Math.max(B.shake, big ? 24 : 8);
     const cols = ['#8a8e98', '#5a5650', '#c46446', '#d8d0b8', '#22211c', '#6f99d0'];
     for (let i = 0; i < (big ? 44 : 16); i++) {
@@ -294,7 +295,7 @@
     const j = B.job;
     if (j && !j.dropped && (!pl.fly || ++j.wait > 300)) {
       j.dropped = 1; const [tx, ty] = j.targets[0];
-      B.drops.push({ x: pl.x, y: pl.y - ALT + 4, tx, ty, vy: .2 }); toast('Bombs away!');
+      B.drops.push({ x: pl.x, y: pl.y - ALT + 4, tx, ty, vy: .2 }); toast('Bombs away!'); if (window.SFX) SFX.whistle();
     }
     B.drops.forEach(d => {
       d.vy += .1; d.y += d.vy; d.x += (d.tx - d.x) * .1;

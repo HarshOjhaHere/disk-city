@@ -77,7 +77,7 @@ const monoPal = p => ({ t: mix(p.l, '#141821', .3), l: mix(p.l, '#0e1118', .55),
 const MONO = { t: '#4c5568', l: '#1f2431', r: '#2d3445', rim: '#7fd3e6', roof: '#4c5568', g: '#c9ccd4', gl: '#aeb3bf', win: '#7fd3e6', win2: '#7fd3e6', sh: '#141821' };
 
 /* ---------- geometry ---------- */
-const G = 28, L = G - 5, SEAW = 13, OY = 76 + SEAW * 8, OX = (G + 2 * SEAW) * 8 + 8, WW = (G + 2 * SEAW) * 16 + 16, WH = (G + 2 * SEAW) * 8 + 76 + 24; // SEAW: tiles of open sea around the city, where the islands live
+const G = 28, L = G - 5, SEAW = 15, OY = 76 + SEAW * 8, OX = (G + 2 * SEAW) * 8 + 8, WW = (G + 2 * SEAW) * 16 + 16, WH = (G + 2 * SEAW) * 8 + 76 + 24; // SEAW: tiles of open sea around the city, where the islands live
 const P = (x, y) => [(x - y) * 8 + OX, (x + y) * 4 + OY];
 const corners = (x0, y0, x1, y1) => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)];
 const yU = (x, A, D) => x < A[0] ? D[1] - Math.floor((x - D[0]) / 2) : A[1] + Math.floor((x - A[0]) / 2);
@@ -481,7 +481,7 @@ window.addEventListener('mouseup', e => {
   if (down && !dragged && e.target === cv) {
     const [wx, wy] = wpos(e); const l = (window.lifePlaneClick && lifePlaneClick(wx, wy)) ? null : hit(wx, wy);
     if (l) {
-      if (S.mode === 'cleanup' && l.junk.length) { const on = !l.junk.every(j => j.sel); l.junk.forEach(j => j.sel = on); renderPane(); toast((on ? 'Marked ' : 'Unmarked ') + fmt(l.junk.reduce((a, j) => a + j.s, 0)) + ' of junk in ' + l.node.n); S.sel = l.node; renderInfo(); }
+      if (S.mode === 'cleanup' && l.junk.length) { if (window.SFX) SFX.tick(); const on = !l.junk.every(j => j.sel); l.junk.forEach(j => j.sel = on); renderPane(); toast((on ? 'Marked ' : 'Unmarked ') + fmt(l.junk.reduce((a, j) => a + j.s, 0)) + ' of junk in ' + l.node.n); S.sel = l.node; renderInfo(); }
       else select(l.node);
     }
   }

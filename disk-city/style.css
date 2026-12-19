@@ -350,4 +350,7 @@ html.lfloat .side>.lhint p{margin:0}
 .pbtn.upd[disabled]{animation:none;opacity:.85}
 @keyframes updp{50%{box-shadow:0 0 0 3px var(--green)}}
 @media (prefers-reduced-motion:reduce){.pbtn.upd{animation:none}}
-@media (max-width:980px){.pbtn.upd span{display:none}}
+.pbtn.updb{display:inline-flex;align-items:center;gap:6px}
+.pbtn.updb .ic{width:14px;height:14px}
+.ic-upd{--m:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'><path d='M5 0h2v1h1v1h1v1h1v1H7v4H5V4H2V3h1V2h1V1h1zM0 8h1v3h10V8h1v4H0z'/></svg>")}
+@media (max-width:1180px){.pbtn.updb span{display:none}}

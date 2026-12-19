@@ -76,9 +76,10 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 | `M` | map only: fold everything |
 | Plane button, or `P` | how the plane flies: circle, follow cursor, figure eight, grand tour, wander, air show |
 | Window button on the list header | pops the list out into its own window: drag its title to move it, its corner to resize it |
-| UPDATE button (top bar) | shows up when a new version is out; one click downloads, checks and installs it, then restarts. Customize → Updates checks by hand |
+| UPDATES button (top bar) | checks for a new version; when one is out it lights up, and one click downloads, checks and installs it, then restarts |
+| Sound effects | quiet clicks and booms on selecting, tabs, the bomb and the islands · Customize → Sound effects turns them off |
 | Small windows | side panels fold to icons and the bottom bar goes compact on their own; picking a tab opens its list |
-| The islands around the city | a new archipelago each launch: a working volcano (click it), a pirate ship, a fishing village, a windmill, a waterfall and more · hover one to see its name |
+| The islands around the city | about 20 islands, new each launch: a working volcano (click it), a pirate ship (click it), a fishing village, a port, a farm, a temple, hot springs, a waterfall and more · hover one to see its name |
 
 ## Coming next
 
