@@ -67,7 +67,7 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 |---|---|
 | Click / double-click | select a district / go inside |
 | Drag, mouse wheel, − + | look around, zoom |
-| `/` | search (`ext:mp4`, `size:>2gb`, or any name) |
+| `/` | search every file on the drive (`ext:mp4`, `size:>2gb`, or any name) |
 | Backspace / Esc | go up a level / clear |
 | Cleanup tab | tick junk, then press Demolish (simulated for now) |
 | Apps tab | pick an app and press Uninstall. Windows runs the app's own uninstaller; a Mac moves it to the Trash |
@@ -88,6 +88,12 @@ The scanner only reads; it never changes or deletes anything. A full C: drive ta
 | Planes | five from different eras (biplane, prop fighter, propliner, jumbo jet, stealth jet), picked in Customize |
 | ● LIVE | the city follows changes on the drive within a few seconds, without rescanning |
 | TURBO (Windows) | reads the drive's file table directly, like Everything. Much faster; Windows asks for admin permission first |
+| Right-click | Open, Show in Explorer/Finder, Copy path, Go inside, Mark as junk, Demolish (it asks first) |
+| ↺ UNDO or Ctrl+Z | puts the last demolish back from the Recycle Bin or Trash |
+| ◀ ▶, mouse side buttons, Alt+← → | back and forward through the folders you visited |
+| CHANGES | the folders that grew or shrank the most since the previous scan |
+| Customize → Interface | pick the color of the panels, or your own |
+| ✸ BATTLE, or `B` | bombing mode: pick enemy targets in the sea, press DROP BOMB HERE, and the plane bombs them. Each plane has its own bomb and sound. Only a game: no files are touched |
 
 ## Coming next
 

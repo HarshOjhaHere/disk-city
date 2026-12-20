@@ -338,8 +338,12 @@ pub fn cli(drive: &str, json_out: &str, idx_out: &str) -> i32 {
     match scan::scan_with(&root, &table, &|v| {
         let _ = std::fs::write(&prog, v.to_string());
     }) {
-        Ok((js, idx)) => {
-            if let Err(e) = std::fs::write(idx_out, scan::idx_bytes(&idx)).and_then(|_| std::fs::write(json_out, js)) {
+        Ok(out) => {
+            let names_out = std::path::Path::new(idx_out).with_extension("names");
+            if let Err(e) = std::fs::write(idx_out, scan::idx_bytes(&out.idx))
+                .and_then(|_| std::fs::write(&names_out, &out.names))
+                .and_then(|_| std::fs::write(json_out, &out.json))
+            {
                 return fail(e.to_string());
             }
             0

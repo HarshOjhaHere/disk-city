@@ -5,7 +5,7 @@
   const load = src => new Promise((ok, bad) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.body.appendChild(s);
   });
-  const start = async () => { await load('life.js'); await load('islands.js'); await load('planes.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); await load('sound.js'); await load('tour.js'); };
+  const start = async () => { await load('life.js'); await load('islands.js'); await load('planes.js'); await load('city.js'); await load('apps.js'); await load('ui.js'); await load('qol.js'); await load('battle.js'); await load('sound.js'); await load('tour.js'); };
   await load('settings.js'); // themes and text size apply before anything draws
   const T = window.__TAURI__;
 
@@ -28,6 +28,9 @@
     version: () => invoke('app_version'),
     makePractice: () => invoke('make_practice'),
     practiceInfo: () => invoke('practice_info'),
+    open: path => invoke('open_path', { path }),
+    searchFiles: (drive, q) => invoke('search_files', { drive, q }),
+    loadPrev: drive => invoke('load_prev', { drive }),
     onUpdateProgress: fn => T.event.listen('update-progress', e => fn(e.payload)),
     switchDrive: d => { localStorage.setItem('drive', d); location.reload(); },
     rescan: () => { sessionStorage.setItem('rescan', '1'); location.reload(); },

@@ -137,6 +137,8 @@ pub(crate) struct Ctx {
     root_dev: Option<u64>,
     month_ago: u64,
     idx: Mutex<Vec<IdxEntry>>,
+    /// every file and folder name, for instant search (see search.rs)
+    names: Mutex<String>,
 }
 
 pub fn mb(b: u64) -> f64 {
@@ -394,6 +396,7 @@ fn scan_dir<S: Source>(ctx: &Ctx, src: &S, path: &Path, id: u32, name: String, m
     };
     let in_downloads = under(&lower(path), &ctx.downloads) || lower(path) == ctx.downloads;
     let mut dirs = Vec::new();
+    let mut names: Vec<(String, u64)> = Vec::new();
     for e in ents {
         if e.skip {
             continue;
@@ -406,6 +409,7 @@ fn scan_dir<S: Source>(ctx: &Ctx, src: &S, path: &Path, id: u32, name: String, m
             continue;
         }
         let size = e.size;
+        names.push((e.name.clone(), size));
         node.s += size;
         node.k += 1;
         ctx.files.fetch_add(1, Relaxed);
@@ -448,6 +452,9 @@ fn scan_dir<S: Source>(ctx: &Ctx, src: &S, path: &Path, id: u32, name: String, m
         node.c.push(ch);
     }
     ctx.idx.lock().unwrap().push([key(path), direct, node.s]);
+    let mut block = String::new();
+    crate::search::push_block(&mut block, path, node.s, &names);
+    ctx.names.lock().unwrap().push_str(&block);
     // Keep only what is big enough to draw, like the Python scanner.
     let minimum = (40 * MB).max((node.s as f64 * 0.004) as u64);
     node.c.sort_by(|a, b| b.s.cmp(&a.s));
@@ -488,14 +495,21 @@ fn items(mut v: Vec<Item>, limit: usize) -> Value {
 }
 
 /// Scans with the normal file-system walk, reporting progress to the window.
-pub fn scan(root: &Path, app: &AppHandle) -> Result<(String, Vec<IdxEntry>), String> {
+pub fn scan(root: &Path, app: &AppHandle) -> Result<Out, String> {
     scan_with(root, &FsSource, &|v: Value| {
         let _ = app.emit("scan-progress", v);
     })
 }
 
 /// Scans `root` with any source. `progress` gets {files, bytes, used, path} about five times a second.
-pub(crate) fn scan_with<S: Source>(root: &Path, src: &S, progress: &(dyn Fn(Value) + Sync)) -> Result<(String, Vec<IdxEntry>), String> {
+/// What a scan produces: the viewer's JSON, the per-folder totals for the live watcher, the name list for search.
+pub struct Out {
+    pub json: String,
+    pub idx: Vec<IdxEntry>,
+    pub names: String,
+}
+
+pub(crate) fn scan_with<S: Source>(root: &Path, src: &S, progress: &(dyn Fn(Value) + Sync)) -> Result<Out, String> {
     let t0 = Instant::now();
     let home = home_dir();
     let temp = fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
@@ -539,6 +553,7 @@ pub(crate) fn scan_with<S: Source>(root: &Path, src: &S, progress: &(dyn Fn(Valu
         root_dev,
         month_ago: secs(SystemTime::now()).saturating_sub(30 * 86400),
         idx: Mutex::new(Vec::new()),
+        names: Mutex::new(String::new()),
     };
     let root_mtime = fs::metadata(root).and_then(|m| m.modified()).map(secs).unwrap_or(0);
     let used = used_bytes(root);
@@ -571,7 +586,7 @@ pub(crate) fn scan_with<S: Source>(root: &Path, src: &S, progress: &(dyn Fn(Valu
         "tree": to_json(&tree),
     });
     let json = serde_json::to_string(&data).map_err(|e| e.to_string())?;
-    Ok((json, ctx.idx.into_inner().unwrap()))
+    Ok(Out { json, idx: ctx.idx.into_inner().unwrap(), names: ctx.names.into_inner().unwrap() })
 }
 
 /// The totals index as bytes (little-endian u64 triples) and back.

@@ -6,6 +6,7 @@ mod apps;
 mod practice;
 mod safety;
 mod scan;
+mod search;
 mod watch;
 #[cfg(windows)]
 mod mft;
@@ -73,14 +74,69 @@ fn load_cache(app: AppHandle, drive: String) -> Option<String> {
 async fn scan_drive(app: AppHandle, drive: String) -> Result<String, String> {
     let root = scan::drive_root(&drive)?;
     let a = app.clone();
-    let (json, idx) = tauri::async_runtime::spawn_blocking(move || scan::scan(&root, &a))
+    let out = tauri::async_runtime::spawn_blocking(move || scan::scan(&root, &a))
         .await
         .map_err(|e| e.to_string())??;
     if let Ok(p) = cache_file(&app, &drive) {
-        let _ = std::fs::write(&p, &json);
-        let _ = std::fs::write(p.with_extension("idx"), scan::idx_bytes(&idx));
+        keep_previous(&p);
+        let _ = std::fs::write(&p, &out.json);
+        let _ = std::fs::write(p.with_extension("idx"), scan::idx_bytes(&out.idx));
+        let _ = std::fs::write(p.with_extension("names"), &out.names);
     }
-    Ok(json)
+    Ok(out.json)
+}
+
+/// The scan before this one stays as C.prev.json, so the app can show what changed since then.
+fn keep_previous(cache: &std::path::Path) {
+    if cache.exists() {
+        let _ = std::fs::rename(cache, cache.with_extension("prev.json"));
+    }
+}
+
+/// The scan before the current one, if there is one.
+#[tauri::command]
+fn load_prev(app: AppHandle, drive: String) -> Option<String> {
+    cache_file(&app, &drive).ok().and_then(|p| std::fs::read_to_string(p.with_extension("prev.json")).ok())
+}
+
+/// Every file and folder whose name matches, biggest first. "no-index" until a scan has written the name list.
+#[tauri::command]
+async fn search_files(app: AppHandle, drive: String, q: String) -> Result<Vec<search::Hit>, String> {
+    let file = cache_file(&app, &drive)?.with_extension("names");
+    tauri::async_runtime::spawn_blocking(move || {
+        let ix = search::load(&file)?;
+        Ok(search::search(&ix, &q, 200))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens a file or folder with its usual app.
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.is_absolute() || !p.exists() {
+        return Err("That item isn't there any more.".into());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+        let (verb, file) = (w("open"), w(&path));
+        let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+        if (r as isize) <= 32 {
+            return Err("Windows couldn't open it.".into());
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
 }
 
 /// Keeps the city up to date with the drive. False when there is no saved index to start from yet.
@@ -143,7 +199,7 @@ async fn scan_drive_turbo(app: AppHandle, drive: String) -> Result<String, Strin
     let (tj, ti) = (cache.with_extension("turbo.json"), cache.with_extension("turbo.idx"));
     let prog = std::path::PathBuf::from(format!("{}.progress", tj.to_string_lossy()));
     let errf = std::path::PathBuf::from(format!("{}.err", tj.to_string_lossy()));
-    for f in [&tj, &ti, &prog, &errf] {
+    for f in [&tj, &ti, &ti.with_extension("names"), &prog, &errf] {
         let _ = std::fs::remove_file(f);
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -170,8 +226,10 @@ async fn scan_drive_turbo(app: AppHandle, drive: String) -> Result<String, Strin
         return Err(msg);
     }
     let json = std::fs::read_to_string(&tj).map_err(|e| e.to_string())?;
+    keep_previous(&cache);
     let _ = std::fs::rename(&tj, &cache);
     let _ = std::fs::rename(&ti, cache.with_extension("idx"));
+    let _ = std::fs::rename(ti.with_extension("names"), cache.with_extension("names"));
     Ok(json)
 }
 
@@ -347,7 +405,10 @@ fn main() {
             make_practice,
             practice_info,
             watch_drive,
-            scan_drive_turbo
+            scan_drive_turbo,
+            load_prev,
+            search_files,
+            open_path
         ])
         .run(tauri::generate_context!())
         .expect("Disk City failed to start");

@@ -882,7 +882,7 @@ async function demolish() {
   const lots = new Map();
   city.dists.forEach(d => d.lots.forEach(l => { const s = l.junk.filter(j => j.sel).reduce((a, j) => a + j.s, 0); if (s > 0) lots.set(l, Math.min(0.92, s / Math.max(l.node.s, s))); }));
   const total = sel.reduce((a, j) => a + j.s, 0);
-  const finish = () => { if (total >= 10240 && window.lifeFireworks) lifeFireworks(); sel.forEach(j => applyRemove(j, 1)); sinkJob = null; buildCity(); renderWorld(); renderPane(); renderMoney(); renderInfo(); toast(fmt(total) + ' moved to the ' + BINN + note); };
+  const finish = () => { if (total >= 10240 && window.lifeFireworks) lifeFireworks(); sel.forEach(j => applyRemove(j, 1)); window.LASTBOMB = { items: sel.slice(), at: Date.now() }; sinkJob = null; buildCity(); renderWorld(); renderPane(); renderMoney(); renderInfo(); toast(fmt(total) + ' moved to the ' + BINN + note); };
   if (!lots.size) { // small junk with no marked building in view: aim at the block or district that holds it
     const under = (a, b) => inside(b.toLowerCase(), a.toLowerCase());
     sel.forEach(j => {
@@ -975,6 +975,7 @@ function draw() {
     if (marked) outlineLot(l, (S.time >> 4) % 2 ? '#e0403a' : '#ff8a7a', false);
     if (((S.time >> 4) + l.x0) % 3) { const [x, y] = P((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2); barrier(x - 4, y - l.maxH - 10); }
   }));
+  if (window.qolDraw) qolDraw(ctx);
   if (S.hover) outlineLot(S.hover, '#ffffff', false);
   const selT = S.sel ? findIn(S.sel) : null;
   if (selT && selT.lots === undefined && (S.time >> 4) % 2) outlineLot(selT, '#ffe066', true);
@@ -989,6 +990,7 @@ function draw() {
     const ox = qx - Math.floor(cr.w / 2) + .5, oy = qy - Math.floor(cr.h / 2) + .5, hx = pl.x + ox * ca - oy * sn, hy = pl.y - ALT + ox * sn + oy * ca;
     for (let k = -(pr ? 3 : 1); k <= (pr ? 3 : 1); k++) px(ctx, Math.round(hx - sn * k), Math.round(hy + ca * k), 1, 1, '#22211c');
   });
+  if (window.battleDraw) battleDraw(ctx);
   if (window.lifeTop) lifeTop(ctx);
   if (window.isleTop) isleTop(ctx);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
